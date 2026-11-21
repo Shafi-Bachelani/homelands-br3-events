@@ -88,3 +88,8 @@ create trigger bookings_zz_fund_cover before insert on public.bookings
   for each row execute function public.apply_fund_cover();
 
 -- Only the admin and organisers set the discount (the app's event editor), as with every other event field.
+
+-- Every event starts at £0 (no discount); the admin changes it per event in Admin → Events and bookings.
+-- The Speed Chess Tournament starts at £3 off a footballer's own player ticket. It only applies once the
+-- event is linked to the Footballing Events fund. Only set if it is still 0, so a later change isn't undone.
+update public.events set fund_cover = 3 where kind = 'event' and title ilike '%chess%' and fund_cover = 0;
