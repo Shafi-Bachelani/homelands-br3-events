@@ -25,7 +25,8 @@
   const isDoor = () => !!me && (me.role === "organiser" || me.role === "admin");
   // New members wait for the admin's approval before they can book or post.
   const pending = () => !!me && me.approved === false;
-  const eventsOnly = () => !!me && me.football === false && !me.family; // events-only membership, no football
+  // Not a footballing member yet: can still book football; becomes one after their first paid game they turn up to.
+  const eventsOnly = () => !!me && me.football === false && !me.family;
   const APPLY_FORM = "https://form.jotform.com/262877635236064";
   const applyUrl = () => `${APPLY_FORM}?memberId=${encodeURIComponent(me.id)}&email=${encodeURIComponent(me.email || "")}`;
   async function loadMe() {
@@ -609,16 +610,22 @@
     if (t.adult) u.searchParams.set("q11_textbox9", t.adult);
     return u.toString();
   };
+  // Footballers' discount on an event (met by the Footballing Events fund): what the signed-in member gets off.
+  const myDiscount = async (ev) => (me && Number(ev.fund_cover) > 0 ? Number(await q(sb.rpc("my_footballer_discount", { p_event: ev.id })).catch(() => 0)) || 0 : 0);
+  const discountNote = (ev, off) => (off > 0 ? `<p class="note" style="line-height:1.5">⚽ <b>Footballers' price.</b> As a footballing member who has played with us, you pay ${money(Number(ev.price) - off)}: the Footballing Events fund pays the other ${money(off)} of your own ${ev.player_places != null ? "player " : ""}ticket.</p>`
+    : me && Number(ev.fund_cover) > 0 ? `<p class="muted" style="font-size:14px;line-height:1.5">Footballing members who have paid for and played a football game with us get ${money(Number(ev.fund_cover))} off their own ${ev.player_places != null ? "player " : ""}ticket, from the Footballing Events fund.</p>` : "");
   async function applySheet(ev) {
     if (!me && appliedHere(ev)) return showTicket(appliedHere(ev));
+    const off = await myDiscount(ev);
     const counts = Object.fromEntries((await q(sb.rpc("event_type_places", { p_event: ev.id })).catch(() => [])).map((r) => [r.ticket_type, Number(r.taken)]));
     const left = { player: Math.max(0, (ev.player_places || 0) - (counts.player || 0)), audience: Math.max(0, (ev.audience_places || 0) - (counts.audience || 0)) };
     const guest = !me;
-    const opt = (t) => `<label class="check"><input type="radio" name="tt" value="${t}" ${left[t] ? "" : "disabled"}> ${TYPE_NAME[t]}, ${money(typePrice(ev, t))} <span class="muted">(${left[t] ? `${left[t]} of ${t === "player" ? ev.player_places : ev.audience_places} left` : "full"})</span></label>`;
+    const opt = (t) => `<label class="check"><input type="radio" name="tt" value="${t}" ${left[t] ? "" : "disabled"}> ${TYPE_NAME[t]}, ${t === "player" && off ? `<s class="muted">${money(typePrice(ev, t))}</s> ${money(typePrice(ev, t) - off)}` : money(typePrice(ev, t))} <span class="muted">(${left[t] ? `${left[t]} of ${t === "player" ? ev.player_places : ev.audience_places} left` : "full"})</span></label>`;
     modal(`<button class="close" aria-label="Close">×</button><h2>Apply: ${esc(ev.title)}</h2>
       <p class="muted">${ev.day ? fmtEvent(ev) : "Date to be confirmed"}${ev.location ? ` · ${esc(ev.location)}` : ""}</p>
       <p class="note">Every application is checked by the organiser before a ticket is issued. <b>Step 1</b> is this page, <b>step 2</b> is our application form${guest ? "" : " (a few tournament questions)"}, and once you're approved you pay and get your QR ticket.${guest ? ` Members, <a href="#account" data-close>sign in</a> first.` : ""}</p>
       <label>I'm coming as</label><div class="radios" id="tt">${opt("player")}${opt("audience")}</div>
+      ${discountNote(ev, off)}
       <div id="linkRow" hidden><label>Name of the applicant you're coming with</label><input id="lk"><p class="muted" style="font-size:14px">Audience places are only for people coming with an applicant.</p></div>
       <label>Your full name</label><input id="gn" autocomplete="name" value="${guest ? "" : esc(me.name || "")}">
       <p class="muted" style="font-size:14px;margin-top:4px">Please bring photo ID which confirms your age. You may be asked for it, and refused entry if you don't provide it. No record of it is kept.</p>
@@ -656,13 +663,14 @@
     });
   }
 
-  function bookSheet(ev, taken) {
+  async function bookSheet(ev, taken) {
     if (ev.player_places != null) return applySheet(ev);
-    const left = ev.capacity - taken, price = Number(ev.price);
+    const left = ev.capacity - taken, price = Number(ev.price), off = await myDiscount(ev);
     const placeOpts = [1, 2, 3, 4, 5, 6].map((n) => `<option>${n}</option>`).join("");
     const guest = !me;
     modal(`<h2>Book: ${esc(ev.title)}</h2>
       <p class="muted">${fmtEvent(ev)} · ${esc(ev.location)}<br>${price > 0 ? `${money(price)} per place, paid to the organiser.` : "Free."} ${left > 0 ? `${left} places left.` : "It's full, so you'll join the waitlist."}</p>
+      ${discountNote(ev, off)}
       ${guest ? `<p class="note">${ev.access === "open" ? "Anyone can ask to book this event. An organiser checks each request before it's confirmed." : "Booking as a guest needs an invite code from a member."} Members, <a href="#account" data-close>sign in</a> first.</p>
         <label>Email</label><input id="ge" type="email" autocomplete="email">
         ${ev.access === "open" ? "" : '<label>Invite code</label><input id="gc" placeholder="e.g. INV-7Q4KA" style="text-transform:uppercase">'}`
@@ -1213,6 +1221,10 @@
     const cardFees = bks.reduce((t, b) => t + Number(b.card_fee || 0), 0);
     const tips = Math.round(bks.reduce((t, b) => t + Number(b.extra || 0), 0) * 100) / 100; // extra contributions added when paying
     const has = (what) => lines.some((l) => l.what === what);
+    // Footballers' discount: footballers paid less, so the Footballing Events fund bears it through this event's profit or loss.
+    const fbDisc = bks.filter((b) => b.paid && b.status === "booked" && Number(b.fund_cover) > 0);
+    const fbCover = Math.round(fbDisc.reduce((t, b) => t + Number(b.fund_cover), 0) * 100) / 100;
+    const fbLine = fbCover ? `Footballers' discount: ${fbDisc.length} footballer${fbDisc.length === 1 ? "" : "s"} paid ${money(fbCover)} less in total, met by the Footballing Events fund (already in the profit or loss below)` : "";
 
     const section = (k) => {
       const ls = lines.filter((l) => l.kind === k);
@@ -1231,6 +1243,7 @@
         <tr><td>Less B. Ancillary costs</td><td class="amt">${money(-A)}</td></tr>
         <tr><td><b>${P < 0 ? "Loss" : "Profit"}</b></td><td class="amt ${P < 0 ? "neg" : ""}"><b>${money(P)}</b></td></tr>
       </tbody></table></div>
+      ${fbLine ? `<p class="note" style="line-height:1.5">⚽ ${esc(fbLine)}.</p>` : ""}
       <h3>Funds</h3><div class="scroll"><table><thead><tr><th></th><th class="amt">Kitty</th><th class="amt">Events</th>${fam ? '<th class="amt">Family</th>' : ""}</tr></thead><tbody>
         ${fundRow(`<b>Before</b> <span class="muted">(at the last accounts)</span>`, before.kitty, before.events, before.family)}
         ${moved.map((t) => { const a = Number(t.amount), f = t.from || t.from_fund;
@@ -1249,7 +1262,7 @@
         ls.forEach((l) => { t.push(`${l.what} ${money(l.amount)}`); if (l.photo) t.push(`{photo ${pics.indexOf(l) + 1}}`); });
         t.push(`Total ${money(total(k))}`, L);
       });
-      t.push(`Receipts ${money(R)}`, `Less costs ${money(H + A)}`, `${P < 0 ? "Loss" : "Profit"} ${money(P)}`, L,
+      t.push(`Receipts ${money(R)}`, `Less costs ${money(H + A)}`, `${P < 0 ? "Loss" : "Profit"} ${money(P)}`, ...(fbLine ? [fbLine] : []), L,
         "Before funds", `Kitty fund ${money(before.kitty)}`, `Events fund ${money(before.events)}`, ...(fam ? [`Family Events fund ${money(before.family)}`] : []), L,
         "Transfers between funds", ...(moved.length ? moved.map(transferLine) : ["None"]), L,
         `Event ${P < 0 ? "loss from" : "profit to"} ${fundName} ${money(Math.abs(P))}`, L,
@@ -1419,7 +1432,6 @@
   }
   async function football(el, alive) {
     if (!me) return footballGuest(el, alive);
-    if (eventsOnly()) { el.innerHTML = `<div class="empty"><h2>Friday football</h2><p class="muted" style="font-size:17px;line-height:1.5">Your membership is for events only. If you'd like to play football, ask an organiser to add it to your membership.</p></div>`; return; }
     loading(el);
     await sb.rpc("expire_unpaid");
     const now = new Date();
@@ -2175,7 +2187,7 @@
   const byGroup = (posts, id) => { const gp = posts.filter((p) => p.group_id === id);
     return ORG_POSTS.includes(id) ? gp.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0)) : gp; };
   const inGroup = (id) => joined.includes(id) || isOrg() || (AUTO_GROUPS.includes(id) && !!me && !pending());
-  // Football chats (Friday Football, Footballing Events) are hidden from events-only members.
+  // Football chats (Friday Football, Footballing Events) are for footballing members only.
   const seesGroup = (g) => !g.football_only || !eventsOnly() || isDoor();
   const PENDING_NOTE = '<p class="note">You can join in once the admin has approved your membership.</p>';
   // Chats: open, informal chats anyone can join in. Joined: sign-up chats (like the Quran target).
@@ -2728,9 +2740,7 @@
       <div id="nameRow" hidden><label>Your full name</label><input id="nm" autocomplete="name">
         <label>Your postcode</label><input id="pc" autocomplete="postal-code" placeholder="e.g. BR3 1AA" style="text-transform:uppercase">
         <p class="muted" style="font-size:14px">Membership is for people living within ${HOME_MILES} miles of BR3. Only the admin can see your postcode.</p>
-        <label>What would you like to join for?</label><div class="radios">
-          <label class="check"><input type="radio" name="lvl" value="all" checked> Events and Friday football</label>
-          <label class="check"><input type="radio" name="lvl" value="events"> Events only</label></div>
+        <p class="note" style="line-height:1.5">You join as a member. You can book our events and Friday football. After your first paid football game that you turn up to, you become a <b>footballing member</b> too, with our footballers' chats, socials and discounted events.</p>
         <label>Our welcome and agreement</label><div class="welcome-scroll">${WELCOME}</div>
         <label class="check"><input type="checkbox" id="agreeJoin"> I have read the welcome and I agree to it</label></div>
       <label>Email</label><input id="em" type="email" autocomplete="email">
@@ -2761,7 +2771,6 @@
           const miles = await milesFromHome(postcode);
           if (miles === false) { $("#go", el).disabled = false; return toast("We couldn't find that postcode. Please check it"); }
           const r = await q(sb.auth.signUp({ email, password, options: { data: { name, postcode, miles: miles == null ? "" : miles.toFixed(1), agreed: "yes" } } }));
-          if (r.session && el.querySelector('[name="lvl"]:checked')?.value === "events") await q(sb.rpc("set_my_football", { p_on: false })).catch(() => {});
           const far = miles == null || miles > HOME_MILES;
           const uid = r.user?.id || r.session?.user?.id;
           const form = `${APPLY_FORM}?memberId=${encodeURIComponent(uid || "")}&email=${encodeURIComponent(email)}`;
@@ -3056,6 +3065,8 @@
             <div style="grid-column:1/-1"><label>Where</label><input data-f="location" value="${esc(e.location || "")}"></div>
             <div style="grid-column:1/-1"><label>Who can book</label><select data-f="access">${accessOpts(e.access)}</select></div>
             <div style="grid-column:1/-1"><label>Linked fund (gets the profit, or pays the loss)</label><select data-f="fund" ${e.accounts_posted ? "disabled" : ""}>${fundOpts(e.fund || "events")}</select></div>
+            ${"fund_cover" in e ? `<div style="grid-column:1/-1"><label>Footballers' discount (£ off their own player ticket, met by the Footballing Events fund; 0 = none)</label><input data-f="fund_cover" type="number" min="0" step="0.5" value="${Number(e.fund_cover || 0)}">
+              <p class="muted" style="font-size:14px;margin-top:4px">Only footballing members who have paid for and turned up to a football game in the app get it, and only while the event is linked to the Footballing Events fund.</p></div>` : ""}
             <div style="grid-column:1/-1"><label>Details</label><textarea data-f="details" rows="6">${esc(e.details || "")}</textarea></div>
             ${"apply_form" in e ? `<div style="grid-column:1/-1"><label>Application form link (Jotform; when set, non-members apply and wait for approval)</label><input data-f="apply_form" type="url" value="${esc(e.apply_form || "")}" placeholder="https://form.jotform.com/…"></div>
             <div><label>Player places (empty = one kind of ticket)</label><input data-f="player_places" type="number" min="1" value="${e.player_places ?? ""}"></div><div><label>Audience places</label><input data-f="audience_places" type="number" min="0" value="${e.audience_places ?? ""}"></div>
@@ -3083,10 +3094,10 @@
         <p id="gCount" class="muted"></p></div>
       <div id="gList"></div>` : '<p class="muted"><b>Run add-guest-admin.sql in Supabase to see guests here.</b></p>'}` : ""}
       <h2 style="margin-top:28px">Members</h2>
-      <p class="muted">Family members pay by transfer and never by card. Tick Kitty for anyone who has already paid £15 for the current kitty. Untick Football for events-only members.${isAdmin() ? " Only you, as admin, can change roles." : ""}</p>
+      <p class="muted">Family members pay by transfer and never by card. Tick Kitty for anyone who has already paid £15 for the current kitty. Football means a footballing member (football chats, socials and footballers' discounts): it ticks itself after their first paid game that they turn up to, and you can untick it. Anyone approved can book football.${isAdmin() ? " Only you, as admin, can change roles." : ""}</p>
       <div class="member-search">
         <input id="mQ" type="search" placeholder="Search members by name">
-        <div class="chips" id="mWho">${[["all", "All"], ["football", "Football"], ["events", "Events only"], ["member", "Members"], ["organiser", "Organisers"], ["admin", "Admin"], ["family", "Family"], ["strikes", "Strikes"], ["notagreed", "Not agreed"]].map(([k, v], i) => `<button data-who="${k}" class="${i ? "" : "on"}">${v}</button>`).join("")}</div>
+        <div class="chips" id="mWho">${[["all", "All"], ["football", "Football"], ["events", "Not footballers"], ["member", "Members"], ["organiser", "Organisers"], ["admin", "Admin"], ["family", "Family"], ["strikes", "Strikes"], ["notagreed", "Not agreed"]].map(([k, v], i) => `<button data-who="${k}" class="${i ? "" : "on"}">${v}</button>`).join("")}</div>
         <div class="grid2"><div><label>Not active for</label><select id="mIdle"><option value="0">Any time</option>${[1, 2, 3, 4, 5, 6, 12].map((n) => `<option value="${n}">${n}+ month${n > 1 ? "s" : ""}</option>`).join("")}</select></div>
           <div><label>Sort by</label><select id="mSort"><option value="name">Name</option><option value="seen">Last in the app</option><option value="football">Last football</option><option value="active">Most active</option><option value="quiet">Least active</option></select></div></div>
         <p class="muted" style="font-size:14px">Activity counts everything in the app over the last 90 days: days they opened it, bookings, posts, comments, reactions and poll votes.${Object.keys(report).length ? "" : " <b>Run add-welcome-and-members.sql in Supabase to see activity.</b>"}</p>
@@ -3154,6 +3165,11 @@
       if (!f("title").trim()) return toast("Give the event a name");
       const upd = { title: f("title").trim(), location: f("location").trim(), details: f("details").trim(), day: f("day") || null, time: f("time"), price: Number(f("price")) || 0, capacity: Number(f("capacity")) || 1, access: f("access"), link: f("link").trim() || null };
       if (!$('[data-f="fund"]', box).disabled) upd.fund = f("fund");
+      if ($('[data-f="fund_cover"]', box)) {
+        upd.fund_cover = Math.max(0, Number(f("fund_cover")) || 0);
+        if (upd.fund_cover > upd.price) return toast("The footballers' discount can't be more than the price");
+        if (upd.fund_cover && (upd.fund || "events") !== "events" && !$('[data-f="fund"]', box).disabled) return toast("Link the event to the Footballing Events fund to give footballers a discount");
+      }
       if ($('[data-f="apply_form"]', box)) {
         const num = (k) => (f(k) === "" ? null : Number(f(k)));
         Object.assign(upd, { apply_form: f("apply_form").trim() || null, player_places: num("player_places"), audience_places: num("audience_places"), audience_price: num("audience_price") });
