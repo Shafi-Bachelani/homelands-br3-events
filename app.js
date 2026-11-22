@@ -3180,7 +3180,7 @@
     // including the settings that only show when editing (picture, application form, ticket types, before the day, supervisors).
     let copyFrom = null;
     const COPY_KEEP = ["image", "apply_form", "player_places", "audience_places", "audience_price", "pre_info", "video_url", "fund_cover", "supervisor_blurb", "sup_door", "sup_crowd", "sup_run",
-      "race_mode", "race_home_name", "race_home_lat", "race_home_lng", "race_area_miles", "race_max_drive_min", "race_radius_m", "race_speed_cap", "race_finish_name", "race_finish_lat", "race_finish_lng"];
+      "race_mode", "race_home_name", "race_home_lat", "race_home_lng", "race_area_miles", "race_radius_m", "race_speed_cap", "race_finish_name", "race_finish_lat", "race_finish_lng"];
     function startCopy(id) {
       const src = evs.find((x) => x.id === id);
       if (!src) return;

@@ -87,15 +87,6 @@
     if (on) { startWatch(); keepAwake(); } else { try { wake?.release(); } catch {} wake = null; stopWatch(); }
   }
 
-  // Drive time by road from the meeting point (free route planner). null when it can't be reached.
-  async function driveMin(lat, lng) {
-    if (ev.home_lat == null) return null;
-    try {
-      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${ev.home_lng},${ev.home_lat};${lng},${lat}?overview=false`);
-      const j = await r.json(); return j.routes?.[0] ? j.routes[0].duration / 60 : null;
-    } catch { return null; }
-  }
-
   // ---------- loading ----------
   async function load() {
     const t0 = Date.now();
@@ -180,7 +171,7 @@
       ${action}
       <p class="muted small" style="margin:6px 2px 0">${esc(M()[ph === "racing" && done ? "finish" : ph === "racing" && rv ? "visit" : "reveal"])} The app's own camera only. Every selfie is stamped with the date and time.</p>
       <div class="card race-card"><div class="row-b"><b>Your secret ${M().noun}</b>${rv ? '<span class="tag">Revealed</span>' : t.spot_lat != null ? '<span class="tag gold">Secret</span>' : '<span class="tag warn">Not set</span>'}</div>
-        ${t.spot_lat != null ? `<p style="margin:6px 0 0"><b>${esc(t.spot_name)}</b>${t.drive_min != null ? ` <span class="muted">· about ${Math.round(t.drive_min)} min drive from ${esc(ev.home_name || "the meeting point")}</span>` : ""}</p>` : `<p class="muted">Pick a place no more than ${limitsTxt()}. Only your team and the admin can see it until you reveal it.</p>`}
+        ${t.spot_lat != null ? `<p style="margin:6px 0 0"><b>${esc(t.spot_name)}</b></p>` : `<p class="muted">Pick a place no more than ${limitsTxt()}. Only your team and the admin can see it until you reveal it.</p>`}
         ${!rv ? `<button class="btn block" id="rSpot" style="margin-top:10px">${t.spot_lat != null ? "Change our spot" : "Set our secret spot"}</button>` : ""}</div>
       <div class="card race-card"><b>Am I inside the boundary?</b><p class="muted" style="margin:4px 0 8px">Check before you go live. Uses this phone's GPS.</p>
         <button class="btn block" id="rWhere">📍 Check where I am</button><div id="rWhereOut"></div></div>
@@ -199,7 +190,7 @@
         <div id="rLive"></div>
         <label class="check" style="margin-top:10px"><input type="checkbox" id="rShare" ${sharing ? "checked" : ""}> Also share our position from this phone while this screen is open (keeps the screen on)</label></div>`;
   }
-  const limitsTxt = () => [ev.area_miles != null ? `${Number(ev.area_miles)} miles` : "", ev.max_drive_min != null ? `${ev.max_drive_min} minutes' drive` : ""].filter(Boolean).join(" and ") + ` from ${esc(ev.home_name || "the meeting point")}` || "the admin's limit";
+  const limitsTxt = () => (ev.area_miles != null ? `${Number(ev.area_miles)} miles from ${esc(ev.home_name || "the meeting point")}` : "the distance the admin sets");
   const roleOpts = (sel) => Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");
   function liveBits() {
     const box = $("#rLive", root); if (!box) return;
@@ -240,7 +231,6 @@
     if (t?.spot_lat != null) line(`From our spot, ${esc(t.spot_name)} (boundary ${t.radius_m} m)`, distM(f.lat, f.lng, t.spot_lat, t.spot_lng), t.radius_m);
     if (phase() === "racing" && t) others(t.id).filter((x) => x.spot_lat != null).forEach((x) => line(`From ${esc(x.spot_name)} (boundary ${x.radius_m} m)`, distM(f.lat, f.lng, x.spot_lat, x.spot_lng), x.radius_m));
     if (phase() === "racing" && ev.finish_lat != null) line(`From the finish, ${esc(ev.finish_name || "")}`, distM(f.lat, f.lng, ev.finish_lat, ev.finish_lng), ev.radius_m);
-    if (ev.max_drive_min != null && phase() === "setup") { const d = await driveMin(f.lat, f.lng); if (d != null) rows.push(`<div class="race-row"><div style="flex:1">Drive from ${esc(ev.home_name || "the meeting point")} (limit ${ev.max_drive_min} min)</div><b class="${d <= ev.max_drive_min ? "ok-t" : "warn-t"}">about ${Math.round(d)} min ${d <= ev.max_drive_min ? "✓" : "✗"}</b></div>`); }
     out.innerHTML = `<p class="muted small" style="margin:8px 0 0">GPS accurate to about ${Math.round(f.acc)} m, ${agoTxt(new Date(Date.now() + offset - (Date.now() - f.t)))}.</p>${rows.join("") || '<p class="muted">Nothing to check yet: set your secret spot first.</p>'}`;
   }
 
@@ -259,14 +249,13 @@
         L.marker([ev.home_lat, ev.home_lng], { icon: pin("📍") }).addTo(pm);
         if (ev.area_miles != null) L.circle([ev.home_lat, ev.home_lng], { radius: ev.area_miles * 1609.344, color: "#3fb98c", weight: 2, fillOpacity: 0.04 }).addTo(pm);
       }
-      let mk = null, pos = lat != null ? { lat, lng } : null, drive = null;
+      let mk = null, pos = lat != null ? { lat, lng } : null;
       const place = async (p, zoom) => {
         pos = p; mk ? mk.setLatLng(p) : (mk = L.marker(p, { draggable: true, icon: pin("📌", "big") }).addTo(pm).on("dragend", () => place(mk.getLatLng())));
         if (zoom) pm.setView(p, 16);
         const info = $("#pInfo", m), bits = [];
         if (area && ev.home_lat != null) { const mi = distM(p.lat, p.lng, ev.home_lat, ev.home_lng) / 1609.344; bits.push(`${mi.toFixed(1)} miles from ${esc(ev.home_name || "the meeting point")}${ev.area_miles != null ? (mi <= ev.area_miles ? " ✓" : ` ✗ (limit ${Number(ev.area_miles)})`) : ""}`); }
-        info.innerHTML = bits.join(" · ") + (area && ev.max_drive_min != null ? " · checking drive time…" : "");
-        if (area && ev.max_drive_min != null) { drive = await driveMin(p.lat, p.lng); if (pos === p) info.innerHTML = bits.concat(drive == null ? "drive time not available right now" : `about ${Math.round(drive)} min by road${drive <= ev.max_drive_min ? " ✓" : ` ✗ (limit ${ev.max_drive_min} min)`}`).join(" · "); }
+        info.innerHTML = bits.join(" · ") || "Pin dropped.";
       };
       if (pos) place(pos);
       pm.on("click", (e) => place(e.latlng));
@@ -280,13 +269,12 @@
         if (!pos) return B.toast("Drop the pin first");
         const nm = withName ? $("#pName", m).value.trim() : null;
         if (withName && !nm) return B.toast("Give the place a name");
-        if (area && ev.max_drive_min != null && drive == null) drive = await driveMin(pos.lat, pos.lng);
-        try { await onSave({ name: nm, lat: pos.lat, lng: pos.lng, drive }); B.closeModal(); await reload(); } catch (e) { B.fail(e); }
+        try { await onSave({ name: nm, lat: pos.lat, lng: pos.lng }); B.closeModal(); await reload(); } catch (e) { B.fail(e); }
       };
     });
   }
   const spotPicker = (t, asAdmin) => pickPlace({ title: asAdmin ? `${t.name}'s secret spot` : `Your secret ${M().noun}`, name: t.spot_name, lat: t.spot_lat, lng: t.spot_lng,
-    onSave: async (p) => { await B.q(sb.rpc("race_set_spot", { p_event: ev.id, p_name: p.name, p_lat: p.lat, p_lng: p.lng, p_drive_min: p.drive == null ? null : Math.round(p.drive * 10) / 10, p_team: asAdmin ? t.id : null })); B.toast("Spot saved. It stays secret until you reveal it"); } });
+    onSave: async (p) => { await B.q(sb.rpc("race_set_spot", { p_event: ev.id, p_name: p.name, p_lat: p.lat, p_lng: p.lng, p_drive_min: null, p_team: asAdmin ? t.id : null })); B.toast("Spot saved. It stays secret until you reveal it"); } });
 
   // ---------- the camera ----------
   async function camera(kind) {
@@ -487,7 +475,6 @@
         <label>Kind of race</label><select id="aMode">${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${k === ev.mode ? "selected" : ""}>${v.icon} ${v.name}</option>`).join("")}</select>
         <label>Meeting point</label><div class="row" style="gap:6px"><input id="aHome" value="${esc(ev.home_name || "")}" placeholder="e.g. Tesco Superstore, Elmers End" style="flex:1"><button class="btn small" id="aHomePin">${ev.home_lat != null ? "Move pin" : "Set pin"}</button></div>
         <div class="grid2"><div><label>Race area (miles from the meeting point)</label><input id="aMiles" type="number" min="0" step="0.5" value="${num(ev.area_miles)}"></div>
-          <div><label>Max drive time to a spot (minutes, car)</label><input id="aDrive" type="number" min="0" value="${num(ev.max_drive_min)}"></div>
           <div><label>Check-in boundary around each spot (metres)</label><input id="aRad" type="number" min="10" value="${num(ev.radius_m)}"></div>
           <div><label>Speed cap (mph, empty = none)</label><input id="aCap" type="number" min="0" value="${num(ev.speed_cap)}"></div></div>
         <label>Finish</label><div class="row" style="gap:6px"><input id="aFin" value="${esc(ev.finish_name || "")}" placeholder="e.g. Biters, Elmers End" style="flex:1"><button class="btn small" id="aFinPin">${ev.finish_lat != null ? "Move pin" : "Set pin"}</button></div>
@@ -496,7 +483,7 @@
         ${S.teams.map((t) => { const mi = t.spot_lat != null && ev.home_lat != null ? distM(t.spot_lat, t.spot_lng, ev.home_lat, ev.home_lng) / 1609.344 : null;
           return `<div class="race-admin-team"><div class="row-b"><b><span class="dot-c" style="background:${t.color}"></span> ${esc(t.name)}</b><span class="mono small">Traccar: ${esc(t.track_code)}</span></div>
           <div class="muted small">${t.members.map((m) => `${esc(m.name)} (${ROLES[m.role].toLowerCase()}) <button class="linkish" data-rm="${m.id}">remove</button>`).join(" · ") || "No members"}</div>
-          <div class="small" style="margin-top:4px">${t.spot_lat != null ? `Spot: <b>${esc(t.spot_name)}</b> · ${mi.toFixed(1)} miles${t.drive_min != null ? ` · ${Math.round(t.drive_min)} min drive` : ""}${ev.area_miles != null && mi > ev.area_miles ? ' <span class="tag warn">outside area</span>' : ""} · ${t.revealed ? "revealed" : "secret"}` : '<span class="warn-t">No spot set yet</span>'}</div>
+          <div class="small" style="margin-top:4px">${t.spot_lat != null ? `Spot: <b>${esc(t.spot_name)}</b> · ${mi.toFixed(1)} miles${ev.area_miles != null && mi > ev.area_miles ? ' <span class="tag warn">outside area</span>' : ""} · ${t.revealed ? "revealed" : "secret"}` : '<span class="warn-t">No spot set yet</span>'}</div>
           <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn small" data-aspot="${t.id}">${t.spot_lat != null ? "Move spot" : "Set spot"}</button>
             <input class="mini" type="number" min="0" data-arad="${t.id}" value="${t.radius_m}" aria-label="Boundary in metres"><button class="btn small" data-aradsave="${t.id}">Set boundary (m)</button></div>
           <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><input class="mini" type="number" data-amin="${t.id}" placeholder="+10" aria-label="Minutes"><input data-awhy="${t.id}" placeholder="Reason, e.g. moved off before GO" style="flex:1;min-width:140px"><button class="btn small" data-aadj="${t.id}">Add time</button></div>
@@ -518,7 +505,7 @@
     $("#aSave", el).onclick = async () => {
       const n = (id) => ($(id, el).value === "" ? null : Number($(id, el).value));
       try { await B.q(sb.from("events").update({ race_mode: $("#aMode", el).value, race_home_name: $("#aHome", el).value.trim() || null, race_finish_name: $("#aFin", el).value.trim() || null,
-        race_area_miles: n("#aMiles"), race_max_drive_min: n("#aDrive"), race_radius_m: n("#aRad"), race_speed_cap: n("#aCap") }).eq("id", ev.id)); B.toast("Settings saved"); await reload(); } catch (e) { B.fail(e); }
+        race_area_miles: n("#aMiles"), race_max_drive_min: null, race_radius_m: n("#aRad"), race_speed_cap: n("#aCap") }).eq("id", ev.id)); B.toast("Settings saved"); await reload(); } catch (e) { B.fail(e); }
     };
     const rpc = (fn, args, msg) => async () => { try { await B.q(sb.rpc(fn, args)); B.toast(msg); await reload(); } catch (e) { B.fail(e); } };
     el.querySelectorAll("[data-aspot]").forEach((b) => (b.onclick = () => spotPicker(team(b.dataset.aspot), true)));
