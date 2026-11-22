@@ -428,8 +428,10 @@
     list.sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? a.title.localeCompare(b.title) : rank(a) === 2 ? eventStart(b) - eventStart(a) : eventStart(a) - eventStart(b)));
     el.innerHTML = `<div class="events">
       ${offerBanner(list, false)}${introBanner(introOn, false)}
+      ${whatWeDo(list)}
       ${isOrg() ? `<a class="btn block" href="#admin">${ICON.tools} Add or manage events</a>` : ""}
-      ${list.map((ev) => eventCard(ev, taken[ev.id] || 0, myBk[ev.id])).join("") || '<div class="empty"><h2>No events yet</h2></div>'}</div>`;
+      ${list.length ? '<h2 class="wwd-head">Upcoming and past events</h2>' : ""}
+      ${list.filter((ev) => ev.day || wwdTypes.length < 2).map((ev) => eventCard(ev, taken[ev.id] || 0, myBk[ev.id])).join("") || '<div class="empty"><h2>No events yet</h2></div>'}</div>`;
     // A few seconds later, so the posters don't slow down the first load.
     if (navigator.canShare) setTimeout(() => [FOOTIE, QURAN].forEach((src) => picFile(src).catch(() => {})), 4000);
     el.querySelectorAll("[data-invite]").forEach((b) => (b.onclick = () => {
@@ -443,19 +445,64 @@
       const act = card?.querySelector(".event-foot .go");
       modal(`${picOf(ev) ? `<img class="event-pic modal-pic" src="${esc(ev.image || (ev.kind === "football" ? FOOTIE : picOf(ev)))}" alt="">` : ""}<h2>${esc(ev.title)}</h2><p class="muted">${ev.day ? fmtEvent(ev) : "Date to be confirmed"}<br>${esc(ev.location || "")}</p><p style="line-height:1.5;white-space:pre-wrap">${escLinks(ev.details || "")}</p>${ytCards(ev.details)}
         ${preBox(ev)}${supBox(ev)}
-        <div class="form-actions">${act ? `<button class="btn solid block" id="dGo">${act.textContent}</button>` : ""}${isOrg() ? '<button class="btn block" id="dQr">QR code poster</button>' : ""}${isAdmin() && ev.kind === "event" ? '<button class="btn block" id="dEdit">Edit this event</button>' : ""}</div>`, (m) => {
+        <div class="form-actions">${act ? `<button class="btn solid block" id="dGo">${act.textContent}</button>` : ""}${isOrg() ? '<button class="btn block" id="dQr">QR code poster</button>' : ""}${isAdmin() && ev.kind === "event" ? '<button class="btn block" id="dEdit">Edit this event</button>' : ""}${canCopy(ev) ? '<button class="btn block" id="dAgain">Run this again (new date)</button>' : ""}</div>`, (m) => {
         if (act) $("#dGo", m).onclick = () => { closeModal(); if (act.href) window.open(act.href, "_blank", "noopener"); else act.click(); };
         if (isOrg()) $("#dQr", m).onclick = () => posterModal(ev);
         if ($("#dEdit", m)) $("#dEdit", m).onclick = () => { closeModal(); go("admin:" + ev.id); };
+        if ($("#dAgain", m)) $("#dAgain", m).onclick = () => { closeModal(); go("admin:copy~" + ev.id); };
         if ($("#supApply", m)) $("#supApply", m).onclick = () => supApply(ev, () => detail(ev));
         if ($("#supMine", m)) $("#supMine", m).onclick = () => { closeModal(); go("supervising"); };
         m.querySelectorAll("[data-close]").forEach((a) => (a.onclick = closeModal));
       });
     };
     el.querySelectorAll("[data-event]").forEach((b) => (b.onclick = () => detail(list.find((x) => x.id === b.dataset.event))));
+    el.querySelectorAll("[data-wwd]").forEach((b) => (b.onclick = () => typeSheet(wwdTypes[b.dataset.wwd], detail)));
     // A shared link or QR code opens that event straight away.
     const linked = arg && list.find((x) => x.id === arg);
     if (linked) { history.replaceState(null, "", location.pathname + "#events"); detail(linked); }
+  }
+  // "What we do": one card for each kind of event we run, made from the real events (upcoming and past),
+  // so people can see the variety at a glance. Events with the same name (ignoring dates and numbers) count as one kind.
+  const typeKey = (ev) => (ev.kind === "football" ? "football" : ev.group_id ? "g:" + ev.group_id
+    : ev.title.toLowerCase().replace(/\b(19|20)\d\d\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|#?\d+(st|nd|rd|th)?\b|[^a-z ]/g, " ").replace(/\s+/g, " ").trim());
+  const blurbOf = (ev) => { const t = (ev.details || "").replace(/https?:\/\/\S+/g, "").replace(/\*\*/g, "").split(/\n\s*\n|\n/).map((x) => x.trim()).find((x) => x.length > 20) || "";
+    return t.length > 110 ? t.slice(0, 107).replace(/\s+\S*$/, "") + "…" : t; };
+  const canCopy = (ev) => isAdmin() && ev.kind === "event" && !ev.weekly && !ev.group_id;
+  let wwdTypes = [];
+  function whatWeDo(list) {
+    const now = new Date(), types = {};
+    list.forEach((ev) => { const k = typeKey(ev); if (k) (types[k] ||= []).push(ev); });
+    wwdTypes = Object.values(types).map((evs) => {
+      const next = evs.filter((e) => e.day && eventEnd(e) >= now).sort((a, b) => eventStart(a) - eventStart(b))[0];
+      const past = evs.filter((e) => e.day && eventEnd(e) < now).sort((a, b) => eventStart(b) - eventStart(a));
+      const show = next || past[0] || evs[0];
+      const d = next && parseDay(next.day);
+      const when = show.weekly ? `Every ${DAYS[parseDay(show.day).getDay()]}` : next ? `Next: ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
+        : past[0] ? `Last held ${MONTHS_LONG[parseDay(past[0].day).getMonth()]} ${parseDay(past[0].day).getFullYear()}` : "Coming soon";
+      const title = show.kind === "football" ? "Friday Football" : show.title;
+      return { show, next, past, title, when, soon: !!(next || show.weekly), at: next ? eventStart(next) : past[0] ? -eventStart(past[0]) : 0 };
+    });
+    if (wwdTypes.length < 2) return "";
+    // Things coming up first (soonest first), then things we've done before (most recent first), then ones still to be dated.
+    wwdTypes.sort((a, b) => b.soon - a.soon || (a.at === 0) - (b.at === 0) || a.at - b.at);
+    return `<section class="wwd"><div class="wwd-top"><h2>What we do</h2><span class="muted">${wwdTypes.length} kinds of event · swipe →</span></div>
+      <div class="wwd-row">${wwdTypes.map((t, i) => { const pic = picOf(t.show);
+        return `<button class="wwd-tile" data-wwd="${i}">${pic ? `<img src="${esc(pic)}" alt="">` : `<span class="wwd-ph">${esc(t.title.slice(0, 1))}</span>`}<b>${esc(t.title)}</b>${t.soon ? '<i class="wwd-dot" title="Coming up"></i>' : ""}</button>`; }).join("")}</div></section>`;
+  }
+  // Tapping a kind of event: what it's about, when it's next on, and when we last held it.
+  function typeSheet(t, openEvent) {
+    const pic = picOf(t.show), main = t.next || t.show;
+    const pastList = t.past.slice(0, 5).map((e) => short(parseDay(e.day))).join(" · ");
+    modal(`${pic ? `<img class="event-pic modal-pic" src="${esc(pic)}" alt="">` : ""}<h2>${esc(t.title)}</h2>
+      <div class="pills"><span class="tag ${t.soon ? "gold" : ""}">${t.when}</span></div>
+      <p style="line-height:1.5;white-space:pre-wrap;max-height:40vh;overflow:auto">${escLinks(t.show.details || "")}</p>
+      ${pastList && !t.show.weekly ? `<p class="muted" style="font-size:14px">Held before: ${pastList}</p>` : ""}
+      <div class="form-actions">${t.next || t.show.weekly ? '<button class="btn solid block" id="tOpen">See the next one and book</button>' : '<button class="btn block" data-close>Close</button>'}
+        ${canCopy(main) ? '<button class="btn block" id="tAgain">Run this again (new date)</button>' : ""}</div>`, (m) => {
+      if ($("#tOpen", m)) $("#tOpen", m).onclick = () => openEvent(main);
+      if ($("#tAgain", m)) $("#tAgain", m).onclick = () => { closeModal(); go("admin:copy~" + main.id); };
+      m.querySelectorAll("[data-close]").forEach((x) => (x.onclick = closeModal));
+    });
   }
   // While the admin has the new member offer switched on, a banner on Events and Football says so.
   let introOn = false;
@@ -3035,7 +3082,8 @@
       <button class="btn solid block" id="ciScan" style="margin-bottom:10px">Scan a ticket's QR code</button>
       <div class="row"><input id="ci" placeholder="Or type the code, e.g. AA-7K2QX" style="text-transform:uppercase"><button class="btn small" id="ciGo">Check in</button></div>
       ${soon.length ? `<label>Show who's in for</label><select id="ciEv">${soon.map((e) => `<option value="${e.id}">${esc(e.title)} · ${short(parseDay(e.day))}</option>`).join("")}</select><div id="ciList"></div>` : ""}
-      <h2 style="margin-top:28px">Add an event</h2>
+      <h2 style="margin-top:28px;scroll-margin-top:90px" id="addHead">Add an event</h2>
+      <div id="copyNote"></div>
       <label>Event name</label><input id="t">
       <div class="grid2"><div><label>Date (leave empty if not decided)</label><input id="d" type="date"></div><div><label>Start time</label><input id="tm" type="time" value="19:00"></div></div>
       <label>Where</label><input id="loc">
@@ -3076,7 +3124,7 @@
             <div style="grid-column:1/-1"><label>Link instead of booking here (optional)</label><input data-f="link" type="url" value="${esc(e.link || "")}" placeholder="https://debate.ourhomelands.co.uk/debates/…"></div>
             <div style="grid-column:1/-1"><label>Picture</label>${e.image ? `<img class="event-pic" src="${esc(e.image)}" alt="">` : ""}<input data-pic="${e.id}" type="file" accept="image/*">${e.image ? `<button class="btn small" data-nopic="${e.id}" style="margin-top:8px">Remove picture</button>` : ""}</div>
             </div>
-            <div class="row" style="margin:12px 0"><button class="btn small" data-upd="${e.id}">Save changes</button><button class="btn small" data-poster="${e.id}">QR code poster</button></div>` : ""}
+            <div class="row" style="margin:12px 0"><button class="btn small" data-upd="${e.id}">Save changes</button><button class="btn small" data-poster="${e.id}">QR code poster</button>${canCopy(e) ? `<button class="btn small" data-again="${e.id}">Run this again</button>` : ""}</div>` : ""}
           ${supAdmin(e)}
           <button class="btn small danger" data-del="${e.id}">Remove event</button></details>`;
       }).join("")}
@@ -3119,6 +3167,26 @@
     $("#ciGo", el).onclick = () => { const c = $("#ci", el).value.trim(); if (!c) return toast("Type the ticket code"); $("#ci", el).value = ""; checkIn(c); };
     $("#ciScan", el).onclick = () => scanTicket(checkIn);
     if (soon.length) { const pick = () => whosIn($("#ciList", el), $("#ciEv", el).value); $("#ciEv", el).onchange = pick; pick(); }
+    // "Run this again": fill Add an event from an earlier event. Everything carries over except the date and venue,
+    // including the settings that only show when editing (picture, application form, ticket types, before the day, supervisors).
+    let copyFrom = null;
+    const COPY_KEEP = ["image", "apply_form", "player_places", "audience_places", "audience_price", "pre_info", "video_url", "fund_cover", "supervisor_blurb", "sup_door", "sup_crowd", "sup_run"];
+    function startCopy(id) {
+      const src = evs.find((x) => x.id === id);
+      if (!src) return;
+      copyFrom = src;
+      $("#t", el).value = src.title; $("#tm", el).value = hhmm(src.time); $("#d", el).value = ""; $("#loc", el).value = "";
+      $("#pr", el).value = Number(src.price); $("#cap", el).value = src.capacity; $("#acc", el).value = src.access; $("#fund", el).value = src.fund || "events";
+      $("#det", el).value = src.details || ""; $("#lnk", el).value = ""; $("#supOn", el).checked = !!src.supervisors_open; $("#supDl", el).value = "";
+      const extra = [src.image && "picture", src.apply_form && "application form", src.player_places != null && "player and audience tickets", src.pre_info && "before-the-day info",
+        src.video_url && "video", Number(src.fund_cover) > 0 && "footballers' discount", (src.supervisor_blurb || "sup_door" in src) && "supervisor settings"].filter(Boolean);
+      $("#copyNote", el).innerHTML = `<p class="note"><b>Copied from ${esc(src.title)}${src.day ? ` (${short(parseDay(src.day))})` : ""}.</b> Add the new date and where it is, and check the price and places.${extra.length ? ` Its ${extra.join(", ")} come${extra.length > 1 ? "" : "s"} across too, and you can change them under Events and bookings once it's added.` : ""}
+        <button class="btn small" id="copyCancel" style="margin-top:8px">Start blank instead</button></p>`;
+      $("#copyCancel", el).onclick = () => { copyFrom = null; $("#copyNote", el).innerHTML = ""; ["#t", "#loc", "#det", "#lnk", "#d", "#supDl"].forEach((k) => ($(k, el).value = "")); $("#pr", el).value = 0; $("#cap", el).value = 30; $("#supOn", el).checked = false; };
+      $("#addHead", el).scrollIntoView({ behavior: "smooth" });
+    }
+    el.querySelectorAll("[data-again]").forEach((b) => (b.onclick = () => startCopy(b.dataset.again)));
+    if (String(openId || "").startsWith("copy~")) { history.replaceState(null, "", location.pathname + "#admin"); setTimeout(() => startCopy(openId.slice(5)), 0); }
     $("#add", el).onclick = async () => {
       const ev = { kind: "event", title: $("#t", el).value.trim(), day: $("#d", el).value, time: $("#tm", el).value, location: $("#loc", el).value.trim(),
         price: Number($("#pr", el).value) || 0, capacity: Number($("#cap", el).value) || 1, access: $("#acc", el).value, fund: $("#fund", el).value, details: $("#det", el).value.trim(),
@@ -3128,9 +3196,10 @@
       if (!ev.title || !ev.time) return toast("Fill in at least the name and start time");
       if (ev.link && !/^https?:\/\//.test(ev.link)) return toast("The link should start with https://");
       if (!ev.day) ev.day = null; // date to be confirmed
+      if (copyFrom) COPY_KEEP.forEach((k) => { if (k in copyFrom && copyFrom[k] != null) ev[k] = copyFrom[k]; });
       const file = $("#pic", el).files[0];
       if (file) ev.image = await picture(file);
-      try { await q(sb.from("events").insert(ev)); toast("Event added"); refresh(); } catch (e) { fail(e); }
+      try { await q(sb.from("events").insert(ev)); toast("Event added"); copyFrom = null; refresh(); } catch (e) { fail(e); }
     };
     $("#csv", el).onclick = () => {
       const evMap = Object.fromEntries(evs.map((e) => [e.id, e])), who = Object.fromEntries(members.map((x) => [x.id, x.name]));
