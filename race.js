@@ -107,12 +107,15 @@
     if (!alive()) return;
     if (!ev.mode) { el.innerHTML = `<div class="empty"><h2>This event isn't a race</h2></div>`; return; }
     if (store.get("share") && S.my_team) setSharing(true);
-    tab = store.get("tab") || (phase() === "racing" ? "map" : "team");
+    const fan = !S.entrant && !S.admin;   // following the race: live map and leaderboard only
+    tab = store.get("tab") || (phase() === "racing" || fan ? "map" : "team");
     if (tab === "admin" && !S.admin) tab = "team";
+    if (fan && !["map", "board"].includes(tab)) tab = "map";
     el.innerHTML = `<div class="race pad">
       <div class="race-head"><div><small class="muted">${M().icon} ${M().name}</small><h1>${esc(ev.title)}</h1></div><span class="tag ${phase() === "racing" ? "" : "gold"}" id="rPhase"></span></div>
-      <div class="tabs-scroll" id="rTabs">${[["team", "My team"], ["map", "Live map"], ["photos", "Photos"], ["board", "Leaderboard"], ...(S.admin ? [["admin", "Admin"]] : [])]
+      <div class="tabs-scroll" id="rTabs">${(fan ? [["map", "Live map"], ["board", "Leaderboard"]] : [["team", "My team"], ["map", "Live map"], ["photos", "Photos"], ["board", "Leaderboard"], ...(S.admin ? [["admin", "Admin"]] : [])])
         .map(([k, v]) => `<button data-rtab="${k}" class="${k === tab ? "on" : ""}">${v}</button>`).join("")}</div>
+      ${fan ? `<p class="muted small" style="margin:0 0 8px">You're following the race. Secret spots appear as each team reveals theirs.</p>` : ""}
       <div id="rBody"></div></div>`;
     el.querySelectorAll("[data-rtab]").forEach((b) => (b.onclick = () => { tab = b.dataset.rtab; store.set("tab", tab); el.querySelectorAll("[data-rtab]").forEach((x) => x.classList.toggle("on", x === b)); draw(true); }));
     draw(true);
@@ -182,6 +185,10 @@
       ${t.adjustments.length ? `<div class="card race-card"><b>Time adjustments</b>${t.adjustments.map((a) => `<div class="muted small">${a.minutes > 0 ? "+" : "−"}${Math.abs(a.minutes)} min · ${esc(a.reason)}</div>`).join("")}</div>` : ""}
       <div class="card race-card"><b>Live tracking</b>
         <p class="muted" style="margin:4px 0 8px">Best: the navigator puts <b>Traccar Client</b> on their phone (free, iPhone and Android). It keeps sending your position and speed even with the screen locked.</p>
+        <p style="margin:8px 0 4px"><b>Quick setup:</b> install Traccar Client, come back here and tap the button. It fills in your team's settings for you.</p>
+        <a class="btn solid block" id="rTraccar" href="${esc(traccarLink(t))}">📡 Set up Traccar for ${esc(t.name)}</a>
+        <p class="muted small" style="margin:6px 0 0">Or scan this with the navigator's phone camera:</p><div id="rTraccarQr" class="qr" style="margin:6px 0"></div>
+        <p class="muted small" style="margin:4px 0 0">Then in Traccar Client turn on <b>Service status</b>, allow location "Always" and turn off Low Power Mode. If the button doesn't open the app, set it up by hand:</p>
         <ol class="race-steps"><li>Install <b>Traccar Client</b> from the App Store or Google Play.</li>
           <li>Device identifier: <b class="mono">${esc(t.track_code || "")}</b> <button class="btn small" data-copy="${esc(t.track_code || "")}">Copy</button></li>
           <li>Server URL: <span class="mono small" style="word-break:break-all">${TRACCAR_URL}</span> <button class="btn small" data-copy="${TRACCAR_URL}">Copy</button></li>
@@ -190,6 +197,11 @@
         <div id="rLive"></div>
         <label class="check" style="margin-top:10px"><input type="checkbox" id="rShare" ${sharing ? "checked" : ""}> Also share our position from this phone while this screen is open (keeps the screen on)</label></div>`;
   }
+  // Traccar Client can be filled in from a link (org.traccar.client://config?url=…&id=…). Android needs it as an intent link.
+  const traccarQuery = (t) => `url=${encodeURIComponent(TRACCAR_URL)}&id=${encodeURIComponent(t.track_code || "")}&interval=5&distance=0&accuracy=highest`;
+  const traccarLink = (t) => (/android/i.test(navigator.userAgent)
+    ? `intent://config?${traccarQuery(t)}#Intent;scheme=org.traccar.client;package=org.traccar.client;end`
+    : `org.traccar.client://config?${traccarQuery(t)}`);
   const limitsTxt = () => (ev.area_miles != null ? `${Number(ev.area_miles)} miles from ${esc(ev.home_name || "the meeting point")}` : "the distance the admin sets");
   const roleOpts = (sel) => Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");
   function liveBits() {
@@ -214,6 +226,7 @@
     if ($("#rSpot", el)) $("#rSpot", el).onclick = () => spotPicker(mine());
     if ($("#rWhere", el)) $("#rWhere", el).onclick = whereAmI;
     if ($("#rShare", el)) $("#rShare", el).onchange = (e) => { setSharing(e.target.checked); B.toast(e.target.checked ? "Sharing from this phone. Keep this screen open" : "Stopped sharing from this phone"); };
+    if ($("#rTraccarQr", el) && mine()) B.qr($("#rTraccarQr", el), `org.traccar.client://config?${traccarQuery(mine())}`, 170);
     el.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); B.toast("Copied"); } catch { B.toast(b.dataset.copy); } }));
     el.querySelectorAll("[data-rcam]").forEach((b) => (b.onclick = () => camera(b.dataset.rcam)));
     liveBits();

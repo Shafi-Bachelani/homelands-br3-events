@@ -210,7 +210,7 @@
   async function refresh() { const y = view.scrollTop; await render(); view.scrollTo(0, y); }
   window.addEventListener("hashchange", render);
   // What the race screens (race.js) use from here.
-  window.BR3 = { $, esc, sb, q, toast, modal, closeModal, fail, loading, needSignIn, view, me: () => me, modalClosed: () => $("#modal").hidden };
+  window.BR3 = { $, esc, sb, q, qr, toast, modal, closeModal, fail, loading, needSignIn, view, me: () => me, modalClosed: () => $("#modal").hidden };
   document.querySelectorAll("#tabbar button").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
   document.addEventListener("click", (e) => { const g = e.target.closest("[data-go]"); if (g) { e.preventDefault(); go(g.dataset.go); } });
   // Tap a receipt photo to see it full size.
@@ -448,7 +448,7 @@
       const act = card?.querySelector(".event-foot .go");
       modal(`${picOf(ev) ? `<img class="event-pic modal-pic" src="${esc(ev.image || (ev.kind === "football" ? FOOTIE : picOf(ev)))}" alt="">` : ""}<h2>${esc(ev.title)}</h2><p class="muted">${ev.day ? fmtEvent(ev) : "Date to be confirmed"}<br>${esc(ev.location || "")}</p><p style="line-height:1.5;white-space:pre-wrap">${escLinks(ev.details || "")}</p>${ytCards(ev.details)}
         ${preBox(ev)}${supBox(ev)}
-        <div class="form-actions">${raceOk(ev, myBk) ? `<a class="btn solid block" href="#race:${ev.id}" data-close>🏁 Open the race</a>` : ""}${act ? `<button class="btn solid block" id="dGo">${act.textContent}</button>` : ""}${isOrg() ? '<button class="btn block" id="dQr">QR code poster</button>' : ""}${isAdmin() && ev.kind === "event" ? '<button class="btn block" id="dEdit">Edit this event</button>' : ""}${canCopy(ev) ? '<button class="btn block" id="dAgain">Run this again (new date)</button>' : ""}</div>`, (m) => {
+        <div class="form-actions">${raceOk(ev, myBk) ? `<a class="btn solid block" href="#race:${ev.id}" data-close>🏁 Open the race</a>` : raceFollow(ev) ? `<a class="btn block" href="#race:${ev.id}" data-close>🏁 Follow the race live</a>` : ""}${act ? `<button class="btn solid block" id="dGo">${act.textContent}</button>` : ""}${isOrg() ? '<button class="btn block" id="dQr">QR code poster</button>' : ""}${isAdmin() && ev.kind === "event" ? '<button class="btn block" id="dEdit">Edit this event</button>' : ""}${canCopy(ev) ? '<button class="btn block" id="dAgain">Run this again (new date)</button>' : ""}</div>`, (m) => {
         if (act) $("#dGo", m).onclick = () => { closeModal(); if (act.href) window.open(act.href, "_blank", "noopener"); else act.click(); };
         if (isOrg()) $("#dQr", m).onclick = () => posterModal(ev);
         if ($("#dEdit", m)) $("#dEdit", m).onclick = () => { closeModal(); go("admin:" + ev.id); };
@@ -565,8 +565,12 @@
   }
   // Race events (race.js): only people booked on them, and the admin, get in.
   const raceOk = (ev, myBk) => !!ev.race_mode && (isOrg() || myBk[ev.id]?.status === "booked");
-  const raceBanner = (list, myBk) => list.filter((ev) => raceOk(ev, myBk) && (!ev.day || eventEnd(ev) > new Date(Date.now() - 864e5)) && !ev.race_end_at)
-    .map((ev) => `<a class="offer race-offer" href="#race:${ev.id}"><small>${ev.race_start_at ? "Race on" : "You're in the race"}</small><b>🏁 ${esc(ev.title)}</b><span>Teams, your secret spot, live map and photos. Tap to open →</span></a>`).join("");
+  // Every member can follow a race once reveals open (live map and leaderboard), until a day after it ends.
+  const raceFollow = (ev) => !!ev.race_mode && !!me && me.approved !== false;
+  const raceLive = (ev) => ev.race_reveal_at && (!ev.race_end_at || new Date(ev.race_end_at) > new Date(Date.now() - 864e5));
+  const raceBanner = (list, myBk) => list.filter((ev) => (raceOk(ev, myBk) && (!ev.day || eventEnd(ev) > new Date(Date.now() - 864e5)) && !ev.race_end_at) || (raceFollow(ev) && raceLive(ev)))
+    .map((ev) => raceOk(ev, myBk) ? `<a class="offer race-offer" href="#race:${ev.id}"><small>${ev.race_start_at ? "Race on" : "You're in the race"}</small><b>🏁 ${esc(ev.title)}</b><span>Teams, your secret spot, live map and photos. Tap to open →</span></a>`
+      : `<a class="offer race-offer" href="#race:${ev.id}"><small>${ev.race_end_at ? "Race results" : ev.race_start_at ? "Race on now" : "Teams are revealing their spots"}</small><b>🏁 ${esc(ev.title)}</b><span>Follow it live: the map and the leaderboard. Tap to watch →</span></a>`).join("");
   function fmtEvent(ev) { if (!ev.day) return "Date to be confirmed"; const d = parseDay(ev.day); return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} | ${hhmm(ev.time).replace(/^0(\d)/, "$1")}`; }
   // An event can link elsewhere, e.g. to its debate in Let's Debate, instead of being booked here.
   const linkLabel = (url) => (/ourhomelands\.co\.uk\/debates\//.test(url) ? "Open in Let's Debate" : "Open link");
