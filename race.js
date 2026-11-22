@@ -171,7 +171,7 @@
       ${action}
       <p class="muted small" style="margin:6px 2px 0">${esc(M()[ph === "racing" && done ? "finish" : ph === "racing" && rv ? "visit" : "reveal"])} The app's own camera only. Every selfie is stamped with the date and time.</p>
       <div class="card race-card"><div class="row-b"><b>Your secret ${M().noun}</b>${rv ? '<span class="tag">Revealed</span>' : t.spot_lat != null ? '<span class="tag gold">Secret</span>' : '<span class="tag warn">Not set</span>'}</div>
-        ${t.spot_lat != null ? `<p style="margin:6px 0 0"><b>${esc(t.spot_name)}</b></p>` : `<p class="muted">Pick a place no more than ${limitsTxt()}. Only your team and the admin can see it until you reveal it.</p>`}
+        ${t.spot_lat != null ? `<p style="margin:6px 0 0"><b>${esc(t.spot_name)}</b></p>` : `<p class="muted">Pick a place no more than ${limitsTxt()}. Only your team and this event's supervisors can see it until you reveal it.</p>`}
         ${!rv ? `<button class="btn block" id="rSpot" style="margin-top:10px">${t.spot_lat != null ? "Change our spot" : "Set our secret spot"}</button>` : ""}</div>
       <div class="card race-card"><b>Am I inside the boundary?</b><p class="muted" style="margin:4px 0 8px">Check before you go live. Uses this phone's GPS.</p>
         <button class="btn block" id="rWhere">📍 Check where I am</button><div id="rWhereOut"></div></div>
@@ -483,8 +483,8 @@
         ${S.teams.map((t) => { const mi = t.spot_lat != null && ev.home_lat != null ? distM(t.spot_lat, t.spot_lng, ev.home_lat, ev.home_lng) / 1609.344 : null;
           return `<div class="race-admin-team"><div class="row-b"><b><span class="dot-c" style="background:${t.color}"></span> ${esc(t.name)}</b><span class="mono small">Traccar: ${esc(t.track_code)}</span></div>
           <div class="muted small">${t.members.map((m) => `${esc(m.name)} (${ROLES[m.role].toLowerCase()}) <button class="linkish" data-rm="${m.id}">remove</button>`).join(" · ") || "No members"}</div>
-          <div class="small" style="margin-top:4px">${t.spot_lat != null ? `Spot: <b>${esc(t.spot_name)}</b> · ${mi.toFixed(1)} miles${ev.area_miles != null && mi > ev.area_miles ? ' <span class="tag warn">outside area</span>' : ""} · ${t.revealed ? "revealed" : "secret"}` : '<span class="warn-t">No spot set yet</span>'}</div>
-          <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn small" data-aspot="${t.id}">${t.spot_lat != null ? "Move spot" : "Set spot"}</button>
+          <div class="small" style="margin-top:4px">${t.spot_lat == null && t.has_spot ? `Spot set · <span class="muted">secret until revealed (only this event's supervisors can see it)</span>` : t.spot_lat != null ? `Spot: <b>${esc(t.spot_name)}</b> · ${mi.toFixed(1)} miles${ev.area_miles != null && mi > ev.area_miles ? ' <span class="tag warn">outside area</span>' : ""} · ${t.revealed ? "revealed" : "secret"}` : '<span class="warn-t">No spot set yet</span>'}</div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${S.sees_spots ? `<button class="btn small" data-aspot="${t.id}">${t.spot_lat != null ? "Move spot" : "Set spot"}</button>` : ""}
             <input class="mini" type="number" min="0" data-arad="${t.id}" value="${t.radius_m}" aria-label="Boundary in metres"><button class="btn small" data-aradsave="${t.id}">Set boundary (m)</button></div>
           <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><input class="mini" type="number" data-amin="${t.id}" placeholder="+10" aria-label="Minutes"><input data-awhy="${t.id}" placeholder="Reason, e.g. moved off before GO" style="flex:1;min-width:140px"><button class="btn small" data-aadj="${t.id}">Add time</button></div>
           ${t.adjustments.map((a) => `<div class="muted small">${a.minutes > 0 ? "+" : "−"}${Math.abs(a.minutes)} min · ${esc(a.reason)} <button class="linkish" data-unadj="${a.id}">undo</button></div>`).join("")}

@@ -5659,7 +5659,7 @@ create trigger bookings_zz_fund_cover before insert on public.bookings
 -- mosque tour and cycling. Only people booked on the race (and the admin) can see or use it.
 --
 -- How a race runs:
--- 1. Before the day each team sets a secret spot (name + map pin). Only that team and the admin see it.
+-- 1. Before the day each team sets a secret spot (name + map pin). Only that team and the event's supervisors see it.
 --    The spot must be inside the race area: within race_area_miles of the meeting point.
 -- 2. "Open reveals": each team takes a live selfie at its own spot. That selfie reveals the spot to everyone.
 -- 3. "Start race" (GO): teams visit every other team's spot and take a selfie there, then a finish selfie.
@@ -5766,10 +5766,18 @@ returns double precision language sql immutable as $$
     2 * 6371000 * asin(sqrt(power(sin(radians(b_lat - a_lat) / 2), 2) + cos(radians(a_lat)) * cos(radians(b_lat)) * power(sin(radians(b_lng - a_lng) / 2), 2))) end
 $$;
 
--- Can the signed-in person use this race? Booked on it, or admin/organiser.
+-- Race staff run the race: the admin/organisers and the event's supervisors (needs add-event-supervisors.sql).
+create or replace function public.race_staff(p_event uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select is_organiser() or is_supervising(p_event)
+$$;
+revoke execute on function public.race_staff(uuid) from public, anon;
+grant execute on function public.race_staff(uuid) to authenticated;
+
+-- Can the signed-in person use this race? Booked on it, or race staff.
 create or replace function public.race_can(p_event uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select is_organiser() or exists (select 1 from bookings where event_id = p_event and user_id = auth.uid() and status = 'booked')
+  select race_staff(p_event) or exists (select 1 from bookings where event_id = p_event and user_id = auth.uid() and status = 'booked')
 $$;
 revoke execute on function public.race_can(uuid) from public, anon;
 grant execute on function public.race_can(uuid) to authenticated;
@@ -5824,8 +5832,8 @@ create or replace function public.race_leave(p_event uuid, p_user uuid default n
 language plpgsql security definer set search_path = public as $$
 declare who uuid := coalesce(p_user, auth.uid()); t uuid;
 begin
-  if who <> auth.uid() and not is_organiser() then raise exception 'Only the admin can take someone out of a team.'; end if;
-  if who = auth.uid() and not is_organiser() and (select race_start_at from events where id = p_event) is not null then
+  if who <> auth.uid() and not race_staff(p_event) then raise exception 'Only the admin or a supervisor can take someone out of a team.'; end if;
+  if who = auth.uid() and not race_staff(p_event) and (select race_start_at from events where id = p_event) is not null then
     raise exception 'The race has started. Ask the admin.'; end if;
   delete from race_members where event_id = p_event and user_id = who returning team_id into t;
   delete from race_teams where id = t and not exists (select 1 from race_members where team_id = t);
@@ -5834,7 +5842,7 @@ end $$;
 create or replace function public.race_delete_team(p_team uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_organiser() then raise exception 'Only the admin can remove a team.'; end if;
+  if not race_staff((select event_id from race_teams where id = p_team)) then raise exception 'Only the admin or a supervisor can remove a team.'; end if;
   delete from race_teams where id = p_team;
 end $$;
 
@@ -5846,18 +5854,19 @@ language plpgsql security definer set search_path = public as $$
 declare e events; t uuid := coalesce(p_team, race_my_team(p_event)); miles double precision;
 begin
   select * into e from events where id = p_event;
-  if p_team is not null and not is_organiser() then raise exception 'Only the admin can set another team''s spot.'; end if;
+  -- Before the reveal only the team and the event's supervisors know a spot, so only a supervisor can set another team's.
+  if p_team is not null and not is_supervising(p_event) then raise exception 'Only a supervisor of this event can set another team''s spot.'; end if;
   if t is null then raise exception 'Join or start a team first.'; end if;
-  if race_revealed(t) and not is_organiser() then raise exception 'Your spot has been revealed, so it can''t change now.'; end if;
+  if race_revealed(t) and not race_staff(p_event) then raise exception 'Your spot has been revealed, so it can''t change now.'; end if;
   if length(trim(coalesce(p_name, ''))) = 0 then raise exception 'Give the spot a name, e.g. the landmark or shop sign.'; end if;
   if p_lat is null or p_lng is null then raise exception 'Drop a pin on the map.'; end if;
   if e.race_home_lat is not null and e.race_area_miles is not null then
     miles := race_dist_m(e.race_home_lat, e.race_home_lng, p_lat, p_lng) / 1609.344;
-    if miles > e.race_area_miles and not is_organiser() then
+    if miles > e.race_area_miles and not is_supervising(p_event) then
       raise exception 'That spot is % miles from %. It has to be within % miles.', round(miles::numeric, 1), coalesce(e.race_home_name, 'the meeting point'), e.race_area_miles;
     end if;
   end if;
-  if e.race_max_drive_min is not null and p_drive_min > e.race_max_drive_min and not is_organiser() then
+  if e.race_max_drive_min is not null and p_drive_min > e.race_max_drive_min and not is_supervising(p_event) then
     raise exception 'That spot is about % minutes'' drive away. It has to be within % minutes.', round(p_drive_min), e.race_max_drive_min;
   end if;
   update race_teams set spot_name = left(trim(p_name), 120), spot_lat = p_lat, spot_lng = p_lng, spot_drive_min = p_drive_min where id = t and event_id = p_event;
@@ -5920,7 +5929,7 @@ create or replace function public.race_review(p_checkin uuid, p_status text, p_n
 language plpgsql security definer set search_path = public as $$
 declare c race_checkins;
 begin
-  if not is_organiser() then raise exception 'Only the admin can review check-ins.'; end if;
+  if not race_staff((select event_id from race_checkins where id = p_checkin)) then raise exception 'Only the admin or a supervisor can review check-ins.'; end if;
   if p_status not in ('ok', 'revoked', 'held') then raise exception 'Unknown status.'; end if;
   update race_checkins set status = p_status, note = nullif(left(trim(coalesce(p_note, '')), 300), ''), reviewed_by = auth.uid()
    where id = p_checkin returning * into c;
@@ -5944,7 +5953,7 @@ $$;
 create or replace function public.race_phase(p_event uuid, p_phase text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_organiser() then raise exception 'Only the admin can run the race.'; end if;
+  if not race_staff(p_event) then raise exception 'Only the admin or a supervisor can run the race.'; end if;
   update events set
     race_reveal_at = case p_phase when 'reveal' then coalesce(race_reveal_at, now()) when 'start' then coalesce(race_reveal_at, now()) when 'reset' then null else race_reveal_at end,
     race_start_at = case p_phase when 'start' then coalesce(race_start_at, now()) when 'reset' then null when 'reveal' then null else race_start_at end,
@@ -5955,21 +5964,21 @@ end $$;
 create or replace function public.race_adjust(p_team uuid, p_minutes int, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_organiser() then raise exception 'Only the admin can adjust times.'; end if;
+  if not race_staff((select event_id from race_teams where id = p_team)) then raise exception 'Only the admin or a supervisor can adjust times.'; end if;
   insert into race_adjustments (team_id, minutes, reason, by_user) values (p_team, p_minutes, trim(p_reason), auth.uid());
 end $$;
 
 create or replace function public.race_unadjust(p_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_organiser() then raise exception 'Only the admin can adjust times.'; end if;
+  if not race_staff((select t.event_id from race_adjustments a join race_teams t on t.id = a.team_id where a.id = p_id)) then raise exception 'Only the admin or a supervisor can adjust times.'; end if;
   delete from race_adjustments where id = p_id;
 end $$;
 
 create or replace function public.race_spot_radius(p_team uuid, p_m int) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_organiser() then raise exception 'Only the admin can change a boundary.'; end if;
+  if not race_staff((select event_id from race_teams where id = p_team)) then raise exception 'Only the admin or a supervisor can change a boundary.'; end if;
   update race_teams set spot_radius_m = case when p_m > 0 then least(p_m, 5000) end where id = p_team;
 end $$;
 
@@ -6019,6 +6028,8 @@ language sql stable security definer set search_path = public as $$
          case when extract(epoch from s.t1 - s.t0) > 60 then (coalesce(a.m, 0) / extract(epoch from s.t1 - s.t0) * 2.23694)::real end
     from last l left join agg a using (team_id) left join span s using (team_id)
    where race_can(p_event)
+     -- Before a team's reveal its position would give its spot away: only the team and supervisors see it.
+     and (is_supervising(p_event) or l.team_id = race_my_team(p_event) or race_revealed(l.team_id))
 $$;
 
 -- A thinned trail for the map: one point every 20 seconds per team.
@@ -6029,21 +6040,23 @@ language sql stable security definer set search_path = public as $$
             from race_positions r where event_id = p_event and coalesce(acc, 0) <= 60
               and at >= coalesce((select race_reveal_at from events where id = p_event), '-infinity')
             order by team_id, floor(extract(epoch from at) / 20), at) x
-   where race_can(p_event)
+   where race_can(p_event) and (is_supervising(p_event) or team_id = race_my_team(p_event) or race_revealed(team_id))
    group by team_id
 $$;
 
 -- ---------- everything the race screen needs, in one call ----------
--- Secret spots stay hidden from other teams until revealed. Photos load separately (race_thumbs, race_photo).
+-- Secret spots (and a team's live position) stay hidden until the team's reveal, from everyone except
+-- that team and the event's supervisors. Admins who aren't supervisors of the event don't see them either. Photos load separately (race_thumbs, race_photo).
 create or replace function public.race_state(p_event uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare e events; mine uuid := race_my_team(p_event); org boolean := is_organiser();
+declare e events; mine uuid := race_my_team(p_event); org boolean := race_staff(p_event); sup boolean := is_supervising(p_event);
 begin
   if not race_can(p_event) then raise exception 'The race is only for people booked on it.'; end if;
   select * into e from events where id = p_event;
   return jsonb_build_object(
     'now', now(),
     'admin', org,
+    'sees_spots', sup,
     'my_team', mine,
     'me', auth.uid(),
     'event', jsonb_build_object('id', e.id, 'title', e.title, 'day', e.day, 'time', e.time, 'mode', e.race_mode,
@@ -6055,11 +6068,11 @@ begin
         'id', t.id, 'name', t.name, 'color', t.color, 'finished_at', t.finished_at,
         'revealed', race_revealed(t.id),
         'has_spot', t.spot_lat is not null,
-        'spot_name', case when org or t.id = mine or race_revealed(t.id) then t.spot_name end,
-        'spot_lat', case when org or t.id = mine or race_revealed(t.id) then t.spot_lat end,
-        'spot_lng', case when org or t.id = mine or race_revealed(t.id) then t.spot_lng end,
+        'spot_name', case when sup or t.id = mine or race_revealed(t.id) then t.spot_name end,
+        'spot_lat', case when sup or t.id = mine or race_revealed(t.id) then t.spot_lat end,
+        'spot_lng', case when sup or t.id = mine or race_revealed(t.id) then t.spot_lng end,
         'radius_m', coalesce(t.spot_radius_m, e.race_radius_m, 150),
-        'drive_min', case when org or t.id = mine or race_revealed(t.id) then t.spot_drive_min end,
+        'drive_min', case when sup or t.id = mine or race_revealed(t.id) then t.spot_drive_min end,
         'track_code', case when org or t.id = mine then t.track_code end,
         'adjust_min', (select coalesce(sum(minutes), 0) from race_adjustments a where a.team_id = t.id),
         'adjustments', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'minutes', a.minutes, 'reason', a.reason, 'at', a.at) order by a.at), '[]') from race_adjustments a where a.team_id = t.id),
@@ -6081,7 +6094,7 @@ do $$ declare f text; begin
     'race_set_spot(uuid, text, double precision, double precision, numeric, uuid)',
     'race_checkin(uuid, text, uuid, text, text, double precision, double precision, real, int)', 'race_review(uuid, text, text)',
     'race_photo(uuid)', 'race_thumbs(uuid[])', 'race_phase(uuid, text)', 'race_adjust(uuid, int, text)', 'race_unadjust(uuid)',
-    'race_spot_radius(uuid, int)', 'race_ping(uuid, double precision, double precision, real, real)', 'race_stats(uuid)', 'race_trails(uuid)', 'race_state(uuid)'] loop
+    'race_spot_radius(uuid, int)', 'race_staff(uuid)', 'race_ping(uuid, double precision, double precision, real, real)', 'race_stats(uuid)', 'race_trails(uuid)', 'race_state(uuid)'] loop
     execute format('revoke execute on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
