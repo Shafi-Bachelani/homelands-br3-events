@@ -4,6 +4,7 @@
 // Event application forms (e.g. the Speed Chess Tournament) use the same webhook: the app opens the form
 // with the booking code (AA-XXXXXX) filled in, and the answers are saved on that booking for the admin.
 import { json, db } from "../lib/square.mjs";
+import { addToEntrantsSheet } from "../lib/entrants-sheet.mjs";
 
 const FORM_IDS = ["262877635236064", "262877268047066"]; // current form, then the first one
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,9 +27,16 @@ export default async (req) => {
         method: "PATCH",
         body: JSON.stringify({ application: answers.slice(0, 8000), application_at: new Date().toISOString() }),
       });
-      return json({ ok: true });
     } catch (e) {
       return json({ error: e.message }, 500); // Jotform retries later
+    }
+    // Also a row in the Google Sheet of all entrants. A problem there never loses the application.
+    try {
+      await addToEntrantsSheet(String(form.get("submissionID") || raw.submission_id || ""), bookingCode);
+      return json({ ok: true });
+    } catch (e) {
+      console.error("Entrants sheet:", e.message);
+      return json({ ok: true, note: `Entrants sheet not updated: ${e.message}` });
     }
   }
   const idKey = Object.keys(raw).find((k) => /_memberId$/i.test(k));

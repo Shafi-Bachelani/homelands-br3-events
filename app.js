@@ -186,8 +186,8 @@
 
   // ---------- router ----------
   const TABS = ["events", "groups", "schedule", "leaderboard", "more"];
-  const ROUTES = { about, home: about, events, groups, grouplist, accounts, chat, schedule, more, services, counselling, messages, notifications, account, football, admin, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink };
-  const PARENT = { grouplist: "groups", accounts: "groups", chat: "groups", services: "more", counselling: "more", football: "events", funds: "more", eventaccounts: "more", weekly: "more", squarecheck: "more", supervisors: "more", supervising: "more", footballadmin: "more", guest: null, ticket: null, account: null, welcome: "more", join: "more", about: "more", admin: "more", messages: null, notifications: null };
+  const ROUTES = { race: (el, alive, arg) => window.RACE.screen(el, alive, arg), about, home: about, events, groups, grouplist, accounts, chat, schedule, more, services, counselling, messages, notifications, account, football, admin, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink };
+  const PARENT = { race: "events", grouplist: "groups", accounts: "groups", chat: "groups", services: "more", counselling: "more", football: "events", funds: "more", eventaccounts: "more", weekly: "more", squarecheck: "more", supervisors: "more", supervising: "more", footballadmin: "more", guest: null, ticket: null, account: null, welcome: "more", join: "more", about: "more", admin: "more", messages: null, notifications: null };
   let lastTab = "events", seq = 0;
 
   function go(route) { if (location.hash.slice(1) === route) render(); else location.hash = route; }
@@ -209,6 +209,8 @@
   // Re-renders the current screen in place, keeping the scroll position.
   async function refresh() { const y = view.scrollTop; await render(); view.scrollTo(0, y); }
   window.addEventListener("hashchange", render);
+  // What the race screens (race.js) use from here.
+  window.BR3 = { $, esc, sb, q, toast, modal, closeModal, fail, loading, needSignIn, view, me: () => me, modalClosed: () => $("#modal").hidden };
   document.querySelectorAll("#tabbar button").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
   document.addEventListener("click", (e) => { const g = e.target.closest("[data-go]"); if (g) { e.preventDefault(); go(g.dataset.go); } });
   // Tap a receipt photo to see it full size.
@@ -428,6 +430,7 @@
     list.sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? a.title.localeCompare(b.title) : rank(a) === 2 ? eventStart(b) - eventStart(a) : eventStart(a) - eventStart(b)));
     el.innerHTML = `<div class="events">
       ${offerBanner(list, false)}${introBanner(introOn, false)}
+      ${raceBanner(list, myBk)}
       ${whatWeDo(list)}
       ${isOrg() ? `<a class="btn block" href="#admin">${ICON.tools} Add or manage events</a>` : ""}
       ${list.length ? '<h2 class="wwd-head">Upcoming and past events</h2>' : ""}
@@ -445,7 +448,7 @@
       const act = card?.querySelector(".event-foot .go");
       modal(`${picOf(ev) ? `<img class="event-pic modal-pic" src="${esc(ev.image || (ev.kind === "football" ? FOOTIE : picOf(ev)))}" alt="">` : ""}<h2>${esc(ev.title)}</h2><p class="muted">${ev.day ? fmtEvent(ev) : "Date to be confirmed"}<br>${esc(ev.location || "")}</p><p style="line-height:1.5;white-space:pre-wrap">${escLinks(ev.details || "")}</p>${ytCards(ev.details)}
         ${preBox(ev)}${supBox(ev)}
-        <div class="form-actions">${act ? `<button class="btn solid block" id="dGo">${act.textContent}</button>` : ""}${isOrg() ? '<button class="btn block" id="dQr">QR code poster</button>' : ""}${isAdmin() && ev.kind === "event" ? '<button class="btn block" id="dEdit">Edit this event</button>' : ""}${canCopy(ev) ? '<button class="btn block" id="dAgain">Run this again (new date)</button>' : ""}</div>`, (m) => {
+        <div class="form-actions">${raceOk(ev, myBk) ? `<a class="btn solid block" href="#race:${ev.id}" data-close>🏁 Open the race</a>` : ""}${act ? `<button class="btn solid block" id="dGo">${act.textContent}</button>` : ""}${isOrg() ? '<button class="btn block" id="dQr">QR code poster</button>' : ""}${isAdmin() && ev.kind === "event" ? '<button class="btn block" id="dEdit">Edit this event</button>' : ""}${canCopy(ev) ? '<button class="btn block" id="dAgain">Run this again (new date)</button>' : ""}</div>`, (m) => {
         if (act) $("#dGo", m).onclick = () => { closeModal(); if (act.href) window.open(act.href, "_blank", "noopener"); else act.click(); };
         if (isOrg()) $("#dQr", m).onclick = () => posterModal(ev);
         if ($("#dEdit", m)) $("#dEdit", m).onclick = () => { closeModal(); go("admin:" + ev.id); };
@@ -560,6 +563,10 @@
     return `<a class="offer${onFootball ? "" : " footie-offer"}" href="#football"><small>Launch offer</small><b>Book here for ${when} and get your place for just ${money(g.price).replace(".00", "")}</b>
       <span>${onFootball ? "Book below in the app. " : ""}Only for bookings made in the app.${onFootball ? "" : " Tap to book →"}</span></a>`;
   }
+  // Race events (race.js): only people booked on them, and the admin, get in.
+  const raceOk = (ev, myBk) => !!ev.race_mode && (isOrg() || myBk[ev.id]?.status === "booked");
+  const raceBanner = (list, myBk) => list.filter((ev) => raceOk(ev, myBk) && (!ev.day || eventEnd(ev) > new Date(Date.now() - 864e5)) && !ev.race_end_at)
+    .map((ev) => `<a class="offer race-offer" href="#race:${ev.id}"><small>${ev.race_start_at ? "Race on" : "You're in the race"}</small><b>🏁 ${esc(ev.title)}</b><span>Teams, your secret spot, live map and photos. Tap to open →</span></a>`).join("");
   function fmtEvent(ev) { if (!ev.day) return "Date to be confirmed"; const d = parseDay(ev.day); return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} | ${hhmm(ev.time).replace(/^0(\d)/, "$1")}`; }
   // An event can link elsewhere, e.g. to its debate in Let's Debate, instead of being booked here.
   const linkLabel = (url) => (/ourhomelands\.co\.uk\/debates\//.test(url) ? "Open in Let's Debate" : "Open link");
@@ -3112,6 +3119,8 @@
             <div><label>Price (£)</label><input data-f="price" type="number" min="0" step="0.5" value="${Number(e.price)}"></div><div><label>Places</label><input data-f="capacity" type="number" min="1" value="${e.capacity}"></div>
             <div style="grid-column:1/-1"><label>Where</label><input data-f="location" value="${esc(e.location || "")}"></div>
             <div style="grid-column:1/-1"><label>Who can book</label><select data-f="access">${accessOpts(e.access)}</select></div>
+            ${"race_mode" in e ? `<div style="grid-column:1/-1"><label>Race engine (photo check-ins, live map; only for people booked on it)</label><select data-f="race_mode"><option value="">Not a race</option>${Object.entries(window.RACE?.MODES || {}).map(([k, v]) => `<option value="${k}" ${e.race_mode === k ? "selected" : ""}>${v.icon} ${v.name}</option>`).join("")}</select>
+              ${e.race_mode ? `<a class="btn small" href="#race:${e.id}" style="margin-top:8px">Open the race (settings are on its Admin tab)</a>` : ""}</div>` : ""}
             <div style="grid-column:1/-1"><label>Linked fund (gets the profit, or pays the loss)</label><select data-f="fund" ${e.accounts_posted ? "disabled" : ""}>${fundOpts(e.fund || "events")}</select></div>
             ${"fund_cover" in e ? `<div style="grid-column:1/-1"><label>Footballers' discount (£ off their own player ticket, met by the Footballing Events fund; 0 = none)</label><input data-f="fund_cover" type="number" min="0" step="0.5" value="${Number(e.fund_cover || 0)}">
               <p class="muted" style="font-size:14px;margin-top:4px">Only footballing members who have paid for and turned up to a football game in the app get it, and only while the event is linked to the Footballing Events fund.</p></div>` : ""}
@@ -3170,7 +3179,8 @@
     // "Run this again": fill Add an event from an earlier event. Everything carries over except the date and venue,
     // including the settings that only show when editing (picture, application form, ticket types, before the day, supervisors).
     let copyFrom = null;
-    const COPY_KEEP = ["image", "apply_form", "player_places", "audience_places", "audience_price", "pre_info", "video_url", "fund_cover", "supervisor_blurb", "sup_door", "sup_crowd", "sup_run"];
+    const COPY_KEEP = ["image", "apply_form", "player_places", "audience_places", "audience_price", "pre_info", "video_url", "fund_cover", "supervisor_blurb", "sup_door", "sup_crowd", "sup_run",
+      "race_mode", "race_home_name", "race_home_lat", "race_home_lng", "race_area_miles", "race_radius_m", "race_speed_cap", "race_finish_name", "race_finish_lat", "race_finish_lng"];
     function startCopy(id) {
       const src = evs.find((x) => x.id === id);
       if (!src) return;
@@ -3179,7 +3189,7 @@
       $("#pr", el).value = Number(src.price); $("#cap", el).value = src.capacity; $("#acc", el).value = src.access; $("#fund", el).value = src.fund || "events";
       $("#det", el).value = src.details || ""; $("#lnk", el).value = ""; $("#supOn", el).checked = !!src.supervisors_open; $("#supDl", el).value = "";
       const extra = [src.image && "picture", src.apply_form && "application form", src.player_places != null && "player and audience tickets", src.pre_info && "before-the-day info",
-        src.video_url && "video", Number(src.fund_cover) > 0 && "footballers' discount", (src.supervisor_blurb || "sup_door" in src) && "supervisor settings"].filter(Boolean);
+        src.video_url && "video", Number(src.fund_cover) > 0 && "footballers' discount", (src.supervisor_blurb || "sup_door" in src) && "supervisor settings", src.race_mode && "race settings"].filter(Boolean);
       $("#copyNote", el).innerHTML = `<p class="note"><b>Copied from ${esc(src.title)}${src.day ? ` (${short(parseDay(src.day))})` : ""}.</b> Add the new date and where it is, and check the price and places.${extra.length ? ` Its ${extra.join(", ")} come${extra.length > 1 ? "" : "s"} across too, and you can change them under Events and bookings once it's added.` : ""}
         <button class="btn small" id="copyCancel" style="margin-top:8px">Start blank instead</button></p>`;
       $("#copyCancel", el).onclick = () => { copyFrom = null; $("#copyNote", el).innerHTML = ""; ["#t", "#loc", "#det", "#lnk", "#d", "#supDl"].forEach((k) => ($(k, el).value = "")); $("#pr", el).value = 0; $("#cap", el).value = 30; $("#supOn", el).checked = false; };
@@ -3234,6 +3244,7 @@
       if (!f("title").trim()) return toast("Give the event a name");
       const upd = { title: f("title").trim(), location: f("location").trim(), details: f("details").trim(), day: f("day") || null, time: f("time"), price: Number(f("price")) || 0, capacity: Number(f("capacity")) || 1, access: f("access"), link: f("link").trim() || null };
       if (!$('[data-f="fund"]', box).disabled) upd.fund = f("fund");
+      if ($('[data-f="race_mode"]', box)) upd.race_mode = f("race_mode") || null;
       if ($('[data-f="fund_cover"]', box)) {
         upd.fund_cover = Math.max(0, Number(f("fund_cover")) || 0);
         if (upd.fund_cover > upd.price) return toast("The footballers' discount can't be more than the price");
