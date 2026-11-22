@@ -107,12 +107,15 @@
     if (!alive()) return;
     if (!ev.mode) { el.innerHTML = `<div class="empty"><h2>This event isn't a race</h2></div>`; return; }
     if (store.get("share") && S.my_team) setSharing(true);
-    tab = store.get("tab") || (phase() === "racing" ? "map" : "team");
+    const fan = !S.entrant && !S.admin;   // following the race: live map and leaderboard only
+    tab = store.get("tab") || (phase() === "racing" || fan ? "map" : "team");
     if (tab === "admin" && !S.admin) tab = "team";
+    if (fan && !["map", "board", "talk"].includes(tab)) tab = "map";
     el.innerHTML = `<div class="race pad">
       <div class="race-head"><div><small class="muted">${M().icon} ${M().name}</small><h1>${esc(ev.title)}</h1></div><span class="tag ${phase() === "racing" ? "" : "gold"}" id="rPhase"></span></div>
-      <div class="tabs-scroll" id="rTabs">${[["team", "My team"], ["map", "Live map"], ["photos", "Photos"], ["board", "Leaderboard"], ...(S.admin ? [["admin", "Admin"]] : [])]
+      <div class="tabs-scroll" id="rTabs">${(fan ? [["map", "Live map"], ["talk", "Commentary"], ["board", "Leaderboard"]] : [["team", "My team"], ["map", "Live map"], ["talk", "Commentary"], ["photos", "Photos"], ["board", "Leaderboard"], ...(S.admin ? [["admin", "Admin"]] : [])])
         .map(([k, v]) => `<button data-rtab="${k}" class="${k === tab ? "on" : ""}">${v}</button>`).join("")}</div>
+      ${fan ? `<p class="muted small" style="margin:0 0 8px">You're following the race. Secret spots appear as each team reveals theirs.</p>` : ""}
       <div id="rBody"></div></div>`;
     el.querySelectorAll("[data-rtab]").forEach((b) => (b.onclick = () => { tab = b.dataset.rtab; store.set("tab", tab); el.querySelectorAll("[data-rtab]").forEach((x) => x.classList.toggle("on", x === b)); draw(true); }));
     draw(true);
@@ -138,8 +141,8 @@
     if (tab !== "map") map = null;
     if (tab === "map") { if (fresh || !map) { body.innerHTML = `<div id="rMap" class="race-map"></div><div id="rTeams" class="chips" style="margin-top:8px"></div><div id="rStats"></div>`; drawMap(true); } else drawMap(false); return; }
     const y = B.view.scrollTop;
-    body.innerHTML = { team: teamTab, photos: photosTab, board: boardTab, admin: adminTab }[tab]();
-    ({ team: wireTeam, photos: wirePhotos, board: () => {}, admin: wireAdmin })[tab](body);
+    body.innerHTML = { team: teamTab, photos: photosTab, board: boardTab, admin: adminTab, talk: talkTab }[tab]();
+    ({ team: wireTeam, photos: wirePhotos, board: () => {}, admin: wireAdmin, talk: () => {} })[tab](body);
     if (!fresh) B.view.scrollTo(0, y);
   }
 
@@ -182,6 +185,10 @@
       ${t.adjustments.length ? `<div class="card race-card"><b>Time adjustments</b>${t.adjustments.map((a) => `<div class="muted small">${a.minutes > 0 ? "+" : "−"}${Math.abs(a.minutes)} min · ${esc(a.reason)}</div>`).join("")}</div>` : ""}
       <div class="card race-card"><b>Live tracking</b>
         <p class="muted" style="margin:4px 0 8px">Best: the navigator puts <b>Traccar Client</b> on their phone (free, iPhone and Android). It keeps sending your position and speed even with the screen locked.</p>
+        <p style="margin:8px 0 4px"><b>Quick setup:</b> install Traccar Client, come back here and tap the button. It fills in your team's settings for you.</p>
+        <a class="btn solid block" id="rTraccar" href="${esc(traccarLink(t))}">📡 Set up Traccar for ${esc(t.name)}</a>
+        <p class="muted small" style="margin:6px 0 0">Or scan this with the navigator's phone camera:</p><div id="rTraccarQr" class="qr" style="margin:6px 0"></div>
+        <p class="muted small" style="margin:4px 0 0">Then in Traccar Client turn on <b>Service status</b>, allow location "Always" and turn off Low Power Mode. If the button doesn't open the app, set it up by hand:</p>
         <ol class="race-steps"><li>Install <b>Traccar Client</b> from the App Store or Google Play.</li>
           <li>Device identifier: <b class="mono">${esc(t.track_code || "")}</b> <button class="btn small" data-copy="${esc(t.track_code || "")}">Copy</button></li>
           <li>Server URL: <span class="mono small" style="word-break:break-all">${TRACCAR_URL}</span> <button class="btn small" data-copy="${TRACCAR_URL}">Copy</button></li>
@@ -190,6 +197,11 @@
         <div id="rLive"></div>
         <label class="check" style="margin-top:10px"><input type="checkbox" id="rShare" ${sharing ? "checked" : ""}> Also share our position from this phone while this screen is open (keeps the screen on)</label></div>`;
   }
+  // Traccar Client can be filled in from a link (org.traccar.client://config?url=…&id=…). Android needs it as an intent link.
+  const traccarQuery = (t) => `url=${encodeURIComponent(TRACCAR_URL)}&id=${encodeURIComponent(t.track_code || "")}&interval=5&distance=0&accuracy=highest`;
+  const traccarLink = (t) => (/android/i.test(navigator.userAgent)
+    ? `intent://config?${traccarQuery(t)}#Intent;scheme=org.traccar.client;package=org.traccar.client;end`
+    : `org.traccar.client://config?${traccarQuery(t)}`);
   const limitsTxt = () => (ev.area_miles != null ? `${Number(ev.area_miles)} miles from ${esc(ev.home_name || "the meeting point")}` : "the distance the admin sets");
   const roleOpts = (sel) => Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");
   function liveBits() {
@@ -214,6 +226,7 @@
     if ($("#rSpot", el)) $("#rSpot", el).onclick = () => spotPicker(mine());
     if ($("#rWhere", el)) $("#rWhere", el).onclick = whereAmI;
     if ($("#rShare", el)) $("#rShare", el).onchange = (e) => { setSharing(e.target.checked); B.toast(e.target.checked ? "Sharing from this phone. Keep this screen open" : "Stopped sharing from this phone"); };
+    if ($("#rTraccarQr", el) && mine()) B.qr($("#rTraccarQr", el), `org.traccar.client://config?${traccarQuery(mine())}`, 170);
     el.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); B.toast("Copied"); } catch { B.toast(b.dataset.copy); } }));
     el.querySelectorAll("[data-rcam]").forEach((b) => (b.onclick = () => camera(b.dataset.rcam)));
     liveBits();
@@ -458,6 +471,57 @@
         <td class="muted">${r.t.adjust_min ? `${r.t.adjust_min > 0 ? "+" : "−"}${Math.abs(r.t.adjust_min)} min` : "–"}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">No teams yet.</td></tr>'}
       </tbody></table></div></div>
       ${kms ? `<div class="card race-card"><b>Shortest round trip (GPS)</b><p class="muted" style="margin:4px 0 0">${esc(kms.t.name)}: ${kms.l.km} km. Check it against the odometer photos.</p></div>` : ""}`;
+  }
+
+  // ---------- Commentary: ready-made lines built from what has happened so far ----------
+  const ORD = (n) => n + (["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]);
+  const pickLine = (seed, opts) => opts[[...String(seed)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % opts.length];
+  function commentary() {
+    const out = [], score = {}, name = (id) => esc(team(id)?.name || "A team"), spot = (id) => esc(team(id)?.spot_name || "their spot");
+    S.teams.forEach((t) => (score[t.id] = 0));
+    const evs = [];
+    if (ev.reveal_at) evs.push({ at: ev.reveal_at, k: "reveals" });
+    if (ev.start_at) evs.push({ at: ev.start_at, k: "go" });
+    if (ev.end_at) evs.push({ at: ev.end_at, k: "end" });
+    S.checkins.forEach((c) => evs.push({ at: c.taken_at, k: c.kind, c }));
+    S.teams.forEach((t) => t.adjustments.forEach((a) => evs.push({ at: a.at, k: "adj", a, t })));
+    evs.sort((a, b) => new Date(a.at) - new Date(b.at));
+    let finishers = 0;
+    for (const e of evs) {
+      let line = null, icon = "📣";
+      if (e.k === "reveals") line = pickLine(e.at, ["Reveals are open! Teams are racing to their secret spots.", "And they're off to their secret spots. Who's picked the cleverest one?"]);
+      else if (e.k === "go") { icon = "🏁"; line = pickLine(e.at, ["GO! The race is on. Every team now has to visit every other team's spot.", "3, 2, 1… GO! Routes are being planned as we speak."]); }
+      else if (e.k === "end") { icon = "🏁"; line = "That's the end of the race. Final results are on the Leaderboard."; }
+      else if (e.k === "adj") { icon = "⏱"; line = `${esc(e.t.name)} ${e.a.minutes > 0 ? `get a ${e.a.minutes}-minute penalty` : `get ${-e.a.minutes} minutes off`}: ${esc(e.a.reason)}.`; }
+      else if (e.k === "reveal" && e.c.status !== "revoked") { icon = "📍"; line = pickLine(e.c.id, [`${name(e.c.team_id)} reveal their spot: ${spot(e.c.team_id)}.`, `${spot(e.c.team_id)} is on the map! That's ${name(e.c.team_id)}'s spot.`, `Spot revealed: ${name(e.c.team_id)} chose ${spot(e.c.team_id)}.`]); }
+      else if (e.k === "visit") {
+        const who = e.c.team_id, where = spot(e.c.target);
+        if (e.c.status === "ok") {
+          score[who]++;
+          const n = score[who], best = Math.max(...Object.values(score)), leaders = Object.keys(score).filter((k) => score[k] === best);
+          const others = Object.keys(score).filter((k) => k !== who), topOther = Math.max(0, ...others.map((k) => score[k]));
+          const lead = n === best && leaders.length === 1 && topOther < n ? (topOther === n - 1 ? " and take the lead!" : ", still out in front.")
+            : n === best ? `, level with ${leaders.filter((k) => k !== who).map(name).join(" and ")}.` : `, ${best - n} behind ${leaders.map(name).join(" and ")}.`;
+          icon = "🏅";
+          line = pickLine(e.c.id, [`${name(who)} grab their ${ORD(n)} medal at ${where}`, `Medal number ${n} for ${name(who)}, at ${where}`, `${name(who)} tick off ${where} for medal number ${n}`]) + lead;
+        } else if (e.c.status === "held") { icon = "⏳"; line = `${name(who)} check in at ${where}. The supervisors are checking the photo.`; }
+        else { icon = "❌"; line = `Medal taken away from ${name(who)} at ${where}${e.c.note ? `: ${esc(e.c.note)}` : ""}.`; }
+      } else if (e.k === "finish" && e.c.status !== "revoked") {
+        finishers++; icon = finishers === 1 ? "🏆" : "🏁";
+        const t = team(e.c.team_id), time = ev.start_at ? mins(new Date(e.c.taken_at) - new Date(ev.start_at)) : "";
+        line = finishers === 1 ? `${name(e.c.team_id)} are first back to ${esc(ev.finish_name || "the finish")}${time ? ` in ${time}` : ""}! Time adjustments still to come.` : `${name(e.c.team_id)} finish ${ORD(finishers)}${time ? ` in ${time}` : ""}.`;
+        if (t?.adjust_min) line += ` (${t.adjust_min > 0 ? "+" : "−"}${Math.abs(t.adjust_min)} min in adjustments.)`;
+      }
+      if (line) out.push({ at: e.at, icon, line });
+    }
+    // Live: anyone over the speed cap right now.
+    if (ev.speed_cap && phase() === "racing") S.live.forEach((l) => { if (l.speed_mph > ev.speed_cap && agoS(l.at) < 60) out.push({ at: l.at, icon: "⚠️", line: `${name(l.team_id)} are going too fast: ${Math.round(l.speed_mph)} mph! The cap is ${ev.speed_cap}.` }); });
+    return out.reverse();
+  }
+  function talkTab() {
+    const lines = commentary();
+    return `<div class="card race-card"><h2>Commentary</h2><p class="muted small">Updates by itself as the race goes on.</p>
+      ${lines.map((l) => `<div class="race-row"><div style="font-size:20px;flex:none">${l.icon}</div><div style="flex:1;min-width:0">${l.line}<div class="muted small">${hm(l.at)}</div></div></div>`).join("") || '<p class="muted">Nothing yet. Commentary starts when reveals open.</p>'}</div>`;
   }
 
   // ---------- Admin ----------
