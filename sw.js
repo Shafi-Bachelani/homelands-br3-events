@@ -1,6 +1,6 @@
 // Lets the app open even with no internet. Bump the version when you change files.
-const CACHE = "homelands-2026-11-22-wwd";
-const FILES = ["./", "index.html", "styles.css", "app.js", "data.js", "config.js", "vendor/supabase.js", "vendor/qrcode.min.js", "manifest.json", "images/logo.png", "images/banner.png", "images/icon-192.png", "images/icon-512.png", "images/footie.jpg", "images/footie-banner.jpg", "images/quran.jpg", "images/quran-banner.jpg"];
+const CACHE = "homelands-2026-11-22-race";
+const FILES = ["./", "index.html", "styles.css", "app.js", "race.js", "data.js", "config.js", "vendor/supabase.js", "vendor/qrcode.min.js", "vendor/leaflet.js", "vendor/leaflet.css", "manifest.json", "images/logo.png", "images/banner.png", "images/icon-192.png", "images/icon-512.png", "images/footie.jpg", "images/footie-banner.jpg", "images/quran.jpg", "images/quran-banner.jpg"];
 
 // cache: "reload" makes sure a new version saves fresh files, not ones the browser had lying around.
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())));
