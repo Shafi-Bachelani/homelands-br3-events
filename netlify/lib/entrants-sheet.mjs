@@ -1,10 +1,11 @@
-// Adds each event application to one Google Sheet of all entrants (every event except football).
+// Adds each event application to one Google Sheet of all entrants (every event except football),
+// kept as a lasting record.
 // Columns: A event date, B event name, C booking code, then one column per generic question (the same
 // on every event's form), then "Event question 1, 2, …", each holding "question: answer" for the
 // questions that differ from event to event.
 // Settings (Netlify environment variables, never in this repo):
 //   JOTFORM_API_KEY        Jotform → Settings → API → Create new key (read access)
-//   ENTRANTS_SHEET_URL     the web app link from the Apps Script in the Google Sheet (scripts/entrants-sheet.gs)
+//   ENTRANTS_SHEET_URL     the web app link from the Apps Script in the Google Sheet (google/entrants-sheet.gs)
 //   ENTRANTS_SHEET_SECRET  the same secret word that is in that Apps Script
 import { db } from "./square.mjs";
 

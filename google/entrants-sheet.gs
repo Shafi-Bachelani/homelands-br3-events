@@ -1,10 +1,11 @@
 // BR3 event entrants: paste this into the Google Sheet (Extensions → Apps Script), replacing what's there.
 // The app sends each event application here, and it lands as one row on the "All entrants" tab.
-// Rows are deleted 7 days after their event (column A), as the application form promises.
+// It is a lasting record: nothing is deleted automatically.
 //
 // Setup, once:
 //  1. Change SECRET below to a long word only you know, and Save.
 //  2. Choose "setup" in the function list at the top and press Run. Allow the permissions it asks for.
+//     (It only makes the "All entrants" tab.)
 //  3. Deploy → New deployment → type "Web app". Execute as: Me. Who has access: Anyone. Deploy.
 //  4. Copy the Web app URL. In Netlify (Site configuration → Environment variables) add
 //     ENTRANTS_SHEET_URL = that URL, ENTRANTS_SHEET_SECRET = your SECRET word,
@@ -12,7 +13,6 @@
 
 const SECRET = "change-me-to-a-long-secret-word";
 const TAB = "All entrants";
-const KEEP_DAYS = 7;
 
 function doPost(e) {
   let body;
@@ -51,27 +51,10 @@ function findCode(sh, code) {
   return 0;
 }
 
-// Deletes rows whose event (column A) was more than 7 days ago. Runs every morning once set up.
-function deleteOldRows() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB);
-  if (!sh || sh.getLastRow() < 2) return;
-  const cutoff = new Date();
-  cutoff.setHours(0, 0, 0, 0);
-  cutoff.setDate(cutoff.getDate() - KEEP_DAYS);
-  const dates = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
-  for (let i = dates.length - 1; i >= 0; i--) {
-    const v = dates[i][0];
-    const d = v instanceof Date ? v : new Date(String(v));
-    if (!isNaN(d) && d < cutoff) sh.deleteRow(i + 2);
-  }
-}
-
-// Run once: makes the "All entrants" tab and the daily clear-out at about 6am.
+// Run once: makes the "All entrants" tab.
 function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!ss.getSheetByName(TAB)) ss.insertSheet(TAB, 0);
-  ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === "deleteOldRows").forEach((t) => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger("deleteOldRows").timeBased().everyDays(1).atHour(6).create();
 }
 
 function reply(obj) {
