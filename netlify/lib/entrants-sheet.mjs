@@ -18,7 +18,7 @@ const GENERIC = [
   ["Age", /^age\b/i],
   ["Are you male or female?", /male or female/i],
   ["Do you have your parents' consent?", /parents.? consent/i],
-  ["Name of your parent or responsible adult who will attend", /^name of your parent/i],
+  ["Name of your parent or responsible adult who will attend", /^name of your parent|parental responsibility for you, will accompany/i],
   ["Postcode of residence", /^postcode/i],
   ["Linked applicant's name", /^linked applicant/i],
   ["Are you happy with the About Us and the Welcome & Our Agreement?", /about us/i],
