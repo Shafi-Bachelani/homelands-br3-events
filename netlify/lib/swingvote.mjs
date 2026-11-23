@@ -7,7 +7,8 @@ export const swingReady = () => !!(process.env.SWINGVOTE_URL && process.env.SWIN
 export async function swing(fn, args) {
   const res = await fetch(`${process.env.SWINGVOTE_URL.replace(/\/+$/, "")}/rest/v1/rpc/${fn}`, {
     method: "POST",
-    headers: { apikey: process.env.SWINGVOTE_ANON_KEY, Authorization: `Bearer ${process.env.SWINGVOTE_ANON_KEY}`, "Content-Type": "application/json" },
+    // A new sb_publishable_ key goes in apikey only; an older anon key (eyJ...) goes in both.
+    headers: { apikey: process.env.SWINGVOTE_ANON_KEY, "Content-Type": "application/json", ...(process.env.SWINGVOTE_ANON_KEY.startsWith("eyJ") ? { Authorization: `Bearer ${process.env.SWINGVOTE_ANON_KEY}` } : {}) },
     body: JSON.stringify({ p_key: process.env.SWINGVOTE_KEY, ...args }),
   });
   const body = await res.json().catch(() => null);
