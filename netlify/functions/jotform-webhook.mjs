@@ -5,6 +5,7 @@
 // with the booking code (AA-XXXXXX) filled in, and the answers are saved on that booking for the admin.
 import { json, db } from "../lib/square.mjs";
 import { addToEntrantsSheet } from "../lib/entrants-sheet.mjs";
+import { swingId, swingReady, checkSwingId } from "../lib/swingvote.mjs";
 
 const FORM_IDS = ["262877635236064", "262877268047066"]; // current form, then the first one
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,14 +22,32 @@ export default async (req) => {
   const bookingCode = Object.values(raw).map((v) => String(v ?? "").trim().toUpperCase()).find((v) => /^AA-[A-Z0-9]{6}$/.test(v));
   if (!FORM_IDS.includes(String(form.get("formID")))) {
     if (!bookingCode) return json({ ok: true, note: "No booking code on this application." });
-    const answers = String(form.get("pretty") || "").split(/, (?=[A-Za-z][^:,]{0,200}:)/).filter((l) => !l.includes(bookingCode)).join("\n");
+    // This event's own vetting questions come in as hidden fields vetA to vetE (the app fills them in),
+    // and the answer boxes are labelled {vetA} to {vetE}: put the questions back in place of those labels.
+    const vet = {};
+    for (const [k, v] of Object.entries(raw)) { const m = /(?:^|_)vet([A-E])$/i.exec(k); if (m && v) vet[m[1].toUpperCase()] = String(v); }
+    const answers = String(form.get("pretty") || "").split(/, (?=[A-Za-z{][^:,]{0,200}:)/)
+      .filter((l) => !l.includes(bookingCode) && !/^vet[A-E]:/i.test(l))
+      .map((l) => l.replace(/\{vet([A-E])\}/gi, (x, L) => vet[L.toUpperCase()] || `Vetting question ${L.toUpperCase()}`))
+      .join("\n");
+    // The Big Debate: their SwingVote ID (a field named or labelled SwingVote, or an answer like SV-4821).
+    const swingKey = Object.keys(raw).find((k) => /swing/i.test(k));
+    const sv = swingId(swingKey && raw[swingKey]) || swingId(Object.values(raw).map((v) => String(v ?? "")).find((v) => /^\s*SV\s*-?\s*\d{4,6}\s*$/i.test(v)));
+    let rows;
     try {
-      await db(`bookings?code=eq.${encodeURIComponent(bookingCode)}&status=in.(pending,booked,waitlist)`, {
+      rows = await db(`bookings?code=eq.${encodeURIComponent(bookingCode)}&status=in.(pending,booked,waitlist)`, {
         method: "PATCH",
         body: JSON.stringify({ application: answers.slice(0, 8000), application_at: new Date().toISOString() }),
       });
     } catch (e) {
       return json({ error: e.message }, 500); // Jotform retries later
+    }
+    // Check it on SwingVote now, so the admin sees whose it is. A problem here never loses the application.
+    if (sv && rows?.[0]?.id) {
+      try {
+        if (swingReady()) await checkSwingId(rows[0].id, sv);
+        else await db(`bookings?id=eq.${rows[0].id}`, { method: "PATCH", body: JSON.stringify({ swing_id: sv }) });
+      } catch (e) { console.error("SwingVote:", e.message); }
     }
     // Also a row in the Google Sheet of all entrants. A problem there never loses the application.
     try {
