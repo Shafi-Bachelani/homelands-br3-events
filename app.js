@@ -721,7 +721,7 @@
       <div class="form-actions"><button class="btn solid block" id="ok">Next: the application form</button></div>`, (m) => {
       m.querySelectorAll("[data-close]").forEach((a) => (a.onclick = closeModal));
       const type = () => m.querySelector('[name="tt"]:checked')?.value, age = () => Number($("#ga", m).value) || 0;
-      const sync = () => { $("#linkRow", m).hidden = type() !== "audience"; $("#adultRow", m).hidden = !(age() > 0 && age() < 16); $("#consentRow", m).hidden = !(age() >= 16 && age() <= 18); };
+      const sync = () => { $("#linkRow", m).hidden = type() !== "audience"; $("#adultRow", m).hidden = !(age() > 0 && age() < 16); $("#consentRow", m).hidden = !(age() > 0 && age() < 18); };
       m.querySelectorAll('[name="tt"]').forEach((r) => (r.onchange = sync)); $("#ga", m).oninput = sync;
       $("#ok", m).onclick = async () => {
         const t = type(), name = $("#gn", m).value.trim(), handle = $("#gh", m).value.trim(), linked = $("#lk", m).value.trim(), adult = $("#ad", m).value.trim();
@@ -731,10 +731,10 @@
         if (!age()) return toast("Please add your age");
         if (t === "audience" && !linked) return toast("Add the name of the applicant you're coming with");
         if (age() < 16 && !adult) return toast("Add the name of your parent or responsible adult");
-        if (age() >= 16 && age() <= 18 && !$("#cs", m).checked) return toast("Applicants aged 16 to 18 need their parents' consent");
+        if (age() < 18 && !$("#cs", m).checked) return toast("Applicants under 18 need their parents' consent");
         try {
           $("#ok", m).disabled = true;
-          const [r] = await q(sb.rpc("apply_event", { p_event: ev.id, p_type: t, p_name: name, p_age: age(), p_email: "", p_linked: linked, p_adult: adult, p_consent: age() >= 16 && age() <= 18 ? true : null, p_handle: handle }));
+          const [r] = await q(sb.rpc("apply_event", { p_event: ev.id, p_type: t, p_name: name, p_age: age(), p_email: "", p_linked: linked, p_adult: adult, p_consent: age() < 18 ? true : null, p_handle: handle }));
           if (guest) {
             state.guestTickets.push(r.code); save();
             const link = await q(sb.rpc("guest_link_booking", { p_code: r.code, p_token: guestToken() })).catch(() => "ok");
@@ -3102,7 +3102,7 @@
       const e = evById[b.event_id];
       if (!b.ticket_type && !e?.apply_form) return "";
       const bits = [b.handle ? `handle <b>${esc(b.handle)}</b>` : "", b.ticket_type ? `<b>${TYPE_NAME[b.ticket_type]}</b>` : "", b.linked_to ? `with ${esc(b.linked_to)}` : "", b.adult_name ? `under 16, adult attending: ${esc(b.adult_name)}` : "",
-        b.age >= 16 && b.age <= 18 ? `16 to 18, parents' consent: ${b.parent_ok ? "yes" : "no"}` : ""].filter(Boolean).join(" · ");
+        b.age && b.age < 18 ? `under 18, parents' consent: ${b.parent_ok ? "yes" : "no"}` : ""].filter(Boolean).join(" · ");
       const form = !e?.apply_form ? "" : b.application ? `<details><summary>Application form answers</summary><p style="white-space:pre-wrap;font-size:14px">${esc(b.application)}</p></details>`
         : `<div class="tag warn" style="margin-top:4px">Application form not in yet</div>`;
       return `<div style="margin-top:4px">${bits}</div>${form}${e?.swing_room ? swingInfo(b) : ""}`;
