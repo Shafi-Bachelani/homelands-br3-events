@@ -184,16 +184,14 @@
         <div class="race-row"><div class="medal">🏁</div><div style="flex:1"><b>Finish: ${esc(ev.finish_name || "to be announced")}</b><div class="muted small">${done ? `Finished ${hm(finish(t.id).taken_at)}` : "After every other spot"}</div></div></div></div>
       ${t.adjustments.length ? `<div class="card race-card"><b>Time adjustments</b>${t.adjustments.map((a) => `<div class="muted small">${a.minutes > 0 ? "+" : "−"}${Math.abs(a.minutes)} min · ${esc(a.reason)}</div>`).join("")}</div>` : ""}
       <div class="card race-card"><b>Live tracking</b>
-        <p class="muted" style="margin:4px 0 8px">Best: the navigator puts <b>Traccar Client</b> on their phone (free, iPhone and Android). It keeps sending your position and speed even with the screen locked.</p>
-        <p style="margin:8px 0 4px"><b>Quick setup:</b> install Traccar Client, come back here and tap the button. It fills in your team's settings for you.</p>
-        <a class="btn solid block" id="rTraccar" href="${esc(traccarLink(t))}">📡 Set up Traccar for ${esc(t.name)}</a>
-        <p class="muted small" style="margin:6px 0 0">Or scan this with the navigator's phone camera:</p><div id="rTraccarQr" class="qr" style="margin:6px 0"></div>
-        <p class="muted small" style="margin:4px 0 0">Then in Traccar Client turn on <b>Service status</b>, allow location "Always" and turn off Low Power Mode. If the button doesn't open the app, set it up by hand:</p>
-        <ol class="race-steps"><li>Install <b>Traccar Client</b> from the App Store or Google Play.</li>
-          <li>Device identifier: <b class="mono">${esc(t.track_code || "")}</b> <button class="btn small" data-copy="${esc(t.track_code || "")}">Copy</button></li>
-          <li>Server URL: <span class="mono small" style="word-break:break-all">${TRACCAR_URL}</span> <button class="btn small" data-copy="${TRACCAR_URL}">Copy</button></li>
-          <li>Location accuracy: High. Frequency: 5 seconds. Allow location "Always", and turn off Low Power Mode.</li>
-          <li>Turn on <b>Service status</b> (Continuous tracking).</li></ol>
+        <p class="muted" style="margin:4px 0 8px">The navigator's phone sends your position and speed with <b>Traccar Client</b> (free), even with the screen locked. We'll set it up together at the meeting point.</p>
+        <div class="note small" style="margin:8px 0"><b>Traccar Client must be installed on the phone first.</b> The "Fill in" button below only works once the app is on the phone. Without it, Safari says "address is invalid".</div>
+        <p class="small" style="margin:8px 0 4px"><b>1.</b> Install it (or update it if you already have it):</p>
+        ${storeBtns()}
+        <p class="small" style="margin:10px 0 4px"><b>2.</b> Come back here and tap:</p>
+        <a class="btn solid block" id="rTraccar" href="${esc(traccarLink(t))}">📡 Fill in ${esc(t.name)}'s settings</a>
+        <p class="muted small" style="margin:6px 0 0"><b>3.</b> In Traccar Client turn on <b>Service status</b>, allow location "Always" and turn off Low Power Mode.</p>
+        <button class="btn block" id="rTraccarHelp" style="margin-top:8px">Need more help?</button>
         <div id="rLive"></div>
         <label class="check" style="margin-top:10px"><input type="checkbox" id="rShare" ${sharing ? "checked" : ""}> Also share our position from this phone while this screen is open (keeps the screen on)</label></div>`;
   }
@@ -202,6 +200,32 @@
   const traccarLink = (t) => (/android/i.test(navigator.userAgent)
     ? `intent://config?${traccarQuery(t)}#Intent;scheme=org.traccar.client;package=org.traccar.client;end`
     : `org.traccar.client://config?${traccarQuery(t)}`);
+  const IOS_STORE = "https://apps.apple.com/app/traccar-client/id843156974", PLAY_STORE = "https://play.google.com/store/apps/details?id=org.traccar.client";
+  const storeBtns = () => {
+    const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1), and = /android/i.test(ua);
+    const a = (h, t, st = "") => `<a class="btn block" href="${h}" target="_blank" rel="noopener"${st}>⬇️ ${t}</a>`;
+    return ios ? a(IOS_STORE, "Get Traccar Client (App Store)") : and ? a(PLAY_STORE, "Get Traccar Client (Google Play)")
+      : `<div class="row" style="gap:6px">${a(IOS_STORE, "App Store", ' style="flex:1;width:auto;min-width:0"')}${a(PLAY_STORE, "Google Play", ' style="flex:1;width:auto;min-width:0"')}</div>`;
+  };
+  // Pop-up with the QR code and the by-hand steps. Shown from the team tab and, for staff, per team on the Admin tab.
+  function traccarHelp(t) {
+    B.modal(`<button class="close" aria-label="Close">×</button><h2>Traccar for ${esc(t.name)}</h2>
+      <p class="small"><b>"Address is invalid" or nothing happens?</b> Traccar Client isn't on the phone yet, or it's an old version. Install or update it from the App Store or Google Play, then tap the button again.</p>
+      ${storeBtns()}
+      <p class="small" style="margin:12px 0 4px"><b>Set up from another phone:</b> point the navigator's camera at this code and open it in Traccar Client.</p>
+      <div id="thQr" class="qr" style="margin:6px 0"></div>
+      <p class="small" style="margin:12px 0 4px"><b>Or type it in.</b> In Traccar Client's settings:</p>
+      <ol class="race-steps"><li>Device identifier: <b class="mono">${esc(t.track_code || "")}</b> <button class="btn small" data-copy="${esc(t.track_code || "")}">Copy</button></li>
+        <li>Server URL: <span class="mono small" style="word-break:break-all">${TRACCAR_URL}</span> <button class="btn small" data-copy="${TRACCAR_URL}">Copy</button></li>
+        <li>Location accuracy: Highest. Interval: 5 seconds. Distance: 0.</li>
+        <li>Allow location "Always", and turn off Low Power Mode.</li>
+        <li>Turn on <b>Service status</b>.</li></ol>
+      <p class="muted small">You'll see "Last position … from Traccar" on the team tab once it's working.</p>`, (m) => {
+      B.qr($("#thQr", m), `org.traccar.client://config?${traccarQuery(t)}`, 190);
+      wireCopy(m);
+    });
+  }
+  const wireCopy = (el) => el.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); B.toast("Copied"); } catch { B.toast(b.dataset.copy); } }));
   const limitsTxt = () => (ev.area_miles != null ? `${Number(ev.area_miles)} miles from ${esc(ev.home_name || "the meeting point")}` : "the distance the admin sets");
   const roleOpts = (sel) => Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");
   function liveBits() {
@@ -226,8 +250,13 @@
     if ($("#rSpot", el)) $("#rSpot", el).onclick = () => spotPicker(mine());
     if ($("#rWhere", el)) $("#rWhere", el).onclick = whereAmI;
     if ($("#rShare", el)) $("#rShare", el).onchange = (e) => { setSharing(e.target.checked); B.toast(e.target.checked ? "Sharing from this phone. Keep this screen open" : "Stopped sharing from this phone"); };
-    if ($("#rTraccarQr", el) && mine()) B.qr($("#rTraccarQr", el), `org.traccar.client://config?${traccarQuery(mine())}`, 170);
-    el.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); B.toast("Copied"); } catch { B.toast(b.dataset.copy); } }));
+    if ($("#rTraccarHelp", el)) $("#rTraccarHelp", el).onclick = () => traccarHelp(mine());
+    // If the page is still showing a couple of seconds after the tap, the app didn't open: say why.
+    if ($("#rTraccar", el)) $("#rTraccar", el).onclick = () => {
+      let left = false; const off = () => (left = true);
+      window.addEventListener("blur", off, { once: true }); document.addEventListener("visibilitychange", off, { once: true });
+      setTimeout(() => { window.removeEventListener("blur", off); document.removeEventListener("visibilitychange", off); if (!left && document.visibilityState === "visible") B.toast("Traccar didn't open. Install or update Traccar Client first (Need more help?)"); }, 2500);
+    };
     el.querySelectorAll("[data-rcam]").forEach((b) => (b.onclick = () => camera(b.dataset.rcam)));
     liveBits();
   }
@@ -545,7 +574,7 @@
         <button class="btn solid block" id="aSave" style="margin-top:12px">Save settings</button></div>
       <div class="card race-card"><h2>Teams and secret spots</h2>
         ${S.teams.map((t) => { const mi = t.spot_lat != null && ev.home_lat != null ? distM(t.spot_lat, t.spot_lng, ev.home_lat, ev.home_lng) / 1609.344 : null;
-          return `<div class="race-admin-team"><div class="row-b"><b><span class="dot-c" style="background:${t.color}"></span> ${esc(t.name)}</b><span class="mono small">Traccar: ${esc(t.track_code)}</span></div>
+          return `<div class="race-admin-team"><div class="row-b"><b><span class="dot-c" style="background:${t.color}"></span> ${esc(t.name)}</b><button class="btn small" data-atrac="${t.id}">📡 Traccar ${esc(t.track_code)}</button></div>
           <div class="muted small">${t.members.map((m) => `${esc(m.name)} (${ROLES[m.role].toLowerCase()}) <button class="linkish" data-rm="${m.id}">remove</button>`).join(" · ") || "No members"}</div>
           <div class="small" style="margin-top:4px">${t.spot_lat == null && t.has_spot ? `Spot set · <span class="muted">secret until revealed (only this event's supervisors can see it)</span>` : t.spot_lat != null ? `Spot: <b>${esc(t.spot_name)}</b> · ${mi.toFixed(1)} miles${ev.area_miles != null && mi > ev.area_miles ? ' <span class="tag warn">outside area</span>' : ""} · ${t.revealed ? "revealed" : "secret"}` : '<span class="warn-t">No spot set yet</span>'}</div>
           <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${S.sees_spots ? `<button class="btn small" data-aspot="${t.id}">${t.spot_lat != null ? "Move spot" : "Set spot"}</button>` : ""}
@@ -572,6 +601,7 @@
         race_area_miles: n("#aMiles"), race_max_drive_min: null, race_radius_m: n("#aRad"), race_speed_cap: n("#aCap") }).eq("id", ev.id)); B.toast("Settings saved"); await reload(); } catch (e) { B.fail(e); }
     };
     const rpc = (fn, args, msg) => async () => { try { await B.q(sb.rpc(fn, args)); B.toast(msg); await reload(); } catch (e) { B.fail(e); } };
+    el.querySelectorAll("[data-atrac]").forEach((b) => (b.onclick = () => traccarHelp(team(b.dataset.atrac))));
     el.querySelectorAll("[data-aspot]").forEach((b) => (b.onclick = () => spotPicker(team(b.dataset.aspot), true)));
     el.querySelectorAll("[data-aradsave]").forEach((b) => (b.onclick = () => rpc("race_spot_radius", { p_team: b.dataset.aradsave, p_m: Number($(`[data-arad="${b.dataset.aradsave}"]`, el).value) || 0 }, "Boundary saved")()));
     el.querySelectorAll("[data-aadj]").forEach((b) => (b.onclick = () => {
