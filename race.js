@@ -185,6 +185,7 @@
       ${t.adjustments.length ? `<div class="card race-card"><b>Time adjustments</b>${t.adjustments.map((a) => `<div class="muted small">${a.minutes > 0 ? "+" : "−"}${Math.abs(a.minutes)} min · ${esc(a.reason)}</div>`).join("")}</div>` : ""}
       <div class="card race-card"><b>Live tracking</b>
         <p class="muted" style="margin:4px 0 8px">The navigator's phone sends your position and speed with <b>Traccar Client</b> (free), even with the screen locked. We'll set it up together at the meeting point.</p>
+        <div class="note small" style="margin:8px 0"><b>Traccar Client must be installed on the phone first.</b> The "Fill in" button below only works once the app is on the phone. Without it, Safari says "address is invalid".</div>
         <p class="small" style="margin:8px 0 4px"><b>1.</b> Install it (or update it if you already have it):</p>
         ${storeBtns()}
         <p class="small" style="margin:10px 0 4px"><b>2.</b> Come back here and tap:</p>
@@ -202,9 +203,9 @@
   const IOS_STORE = "https://apps.apple.com/app/traccar-client/id843156974", PLAY_STORE = "https://play.google.com/store/apps/details?id=org.traccar.client";
   const storeBtns = () => {
     const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1), and = /android/i.test(ua);
-    const a = (h, t) => `<a class="btn block" href="${h}" target="_blank" rel="noopener">⬇️ ${t}</a>`;
+    const a = (h, t, st = "") => `<a class="btn block" href="${h}" target="_blank" rel="noopener"${st}>⬇️ ${t}</a>`;
     return ios ? a(IOS_STORE, "Get Traccar Client (App Store)") : and ? a(PLAY_STORE, "Get Traccar Client (Google Play)")
-      : `<div class="row" style="gap:6px">${a(IOS_STORE, "App Store")}${a(PLAY_STORE, "Google Play")}</div>`;
+      : `<div class="row" style="gap:6px">${a(IOS_STORE, "App Store", ' style="flex:1;width:auto;min-width:0"')}${a(PLAY_STORE, "Google Play", ' style="flex:1;width:auto;min-width:0"')}</div>`;
   };
   // Pop-up with the QR code and the by-hand steps. Shown from the team tab and, for staff, per team on the Admin tab.
   function traccarHelp(t) {
