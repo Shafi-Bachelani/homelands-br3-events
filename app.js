@@ -500,11 +500,33 @@
       <div class="pills"><span class="tag ${t.soon ? "gold" : ""}">${t.when}</span></div>
       <p style="line-height:1.5;white-space:pre-wrap;max-height:40vh;overflow:auto">${escLinks(t.show.details || "")}</p>
       ${pastList && !t.show.weekly ? `<p class="muted" style="font-size:14px">Held before: ${pastList}</p>` : ""}
-      <div class="form-actions">${t.next || t.show.weekly ? '<button class="btn solid block" id="tOpen">See the next one and book</button>' : '<button class="btn block" data-close>Close</button>'}
+      <div class="form-actions">${t.next || t.show.weekly ? '<button class="btn solid block" id="tOpen">See the next one and book</button>' : '<button class="btn solid block" id="tApply">Apply</button><button class="btn block" data-close>Close</button>'}
         ${canCopy(main) ? '<button class="btn block" id="tAgain">Run this again (new date)</button>' : ""}</div>`, (m) => {
       if ($("#tOpen", m)) $("#tOpen", m).onclick = () => openEvent(main);
+      if ($("#tApply", m)) $("#tApply", m).onclick = () => supportSheet(t);
       if ($("#tAgain", m)) $("#tAgain", m).onclick = () => { closeModal(); go("admin:copy~" + main.id); };
       m.querySelectorAll("[data-close]").forEach((x) => (x.onclick = closeModal));
+    });
+  }
+  // Not on yet: no applying, but members can ask Shafi to put it on sooner (add-event-support.sql).
+  function supportSheet(t) {
+    const ev = t.show;
+    modal(`<button class="close" aria-label="Close">×</button><h2>${esc(t.title)}</h2>
+      <p class="note">Applications aren't open yet. We'll announce it here when they are.</p>
+      <p style="line-height:1.5"><b>Want it sooner?</b> Send Shafi a message of support and ask him to put this on sooner rather than later.</p>
+      ${!me ? '<button class="btn solid block" data-go="account" data-close>Sign in to send your support</button>'
+        : pending() ? '<p class="muted">You can send your support once your membership is approved.</p>'
+        : `<label for="sMsg">Your message to Shafi</label><textarea id="sMsg" rows="3" maxlength="500">Please put ${esc(t.title)} on soon. I'd love to take part!</textarea>
+          <div class="form-actions"><button class="btn solid block" id="sGo">💬 Send my support</button></div>`}
+      <p class="muted small" id="sCount"></p>`, (m) => {
+      const showCount = (n) => { const c = $("#sCount", m); if (c && n) c.textContent = `${n} member${n === 1 ? " has" : "s have"} asked for this so far.`; };
+      sb.rpc("event_support_count", { p_event: ev.id }).then(({ data }) => showCount(data)).catch(() => {});
+      if ($("#sGo", m)) $("#sGo", m).onclick = async (e) => {
+        e.target.disabled = true;
+        try { const n = await q(sb.rpc("event_support_send", { p_event: ev.id, p_msg: $("#sMsg", m).value })); closeModal(); toast(`Thanks! Shafi has your message${n > 1 ? `, along with ${n - 1} other${n > 2 ? "s" : ""}` : ""}.`); }
+        catch (err) { e.target.disabled = false; fail(err); }
+      };
+      m.querySelectorAll("[data-go]").forEach((x) => (x.onclick = () => { closeModal(); go(x.dataset.go); }));
     });
   }
   // While the admin has the new member offer switched on, a banner on Events and Football says so.
