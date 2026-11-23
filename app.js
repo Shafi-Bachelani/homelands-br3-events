@@ -186,7 +186,10 @@
 
   // ---------- router ----------
   const TABS = ["events", "groups", "schedule", "leaderboard", "more"];
-  const ROUTES = { race: (el, alive, arg) => window.RACE.screen(el, alive, arg), about, home: about, events, groups, grouplist, accounts, chat, schedule, more, services, counselling, messages, notifications, account, football, admin, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink };
+  // The race screens (race.js) load only when a race is opened, so nobody else downloads them.
+  let raceP = null;
+  const loadRace = () => raceP || (raceP = new Promise((ok, no) => { const s = document.createElement("script"); s.src = "race.js"; s.onload = ok; s.onerror = () => { raceP = null; no(new Error("Couldn't load the race screens. Check your connection.")); }; document.head.appendChild(s); }));
+  const ROUTES = { race: async (el, alive, arg) => { await loadRace(); return window.RACE.screen(el, alive, arg); }, about, home: about, events, groups, grouplist, accounts, chat, schedule, more, services, counselling, messages, notifications, account, football, admin, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink };
   const PARENT = { race: "events", grouplist: "groups", accounts: "groups", chat: "groups", services: "more", counselling: "more", football: "events", funds: "more", eventaccounts: "more", weekly: "more", squarecheck: "more", supervisors: "more", supervising: "more", footballadmin: "more", guest: null, ticket: null, account: null, welcome: "more", join: "more", about: "more", admin: "more", messages: null, notifications: null };
   let lastTab = "events", seq = 0;
 
@@ -660,6 +663,7 @@
   const applyFormUrl = (t) => {
     const u = new URL(t.apply_form);
     // Members answer only the tournament questions: the app already has their name, age and ticket type.
+    (t.vet || []).forEach((x, i) => x && u.searchParams.set(`vet${"ABCDE"[i]}`, x));
     if (t.member) { u.searchParams.set("q3_textbox1", t.code); u.searchParams.set("member", "Yes"); return u.toString(); }
     const v = { q3_textbox1: t.code, yourFull: t.display_name, yourName: t.handle, q4_radio2: t.ticket_type === "audience" ? "Non-playing audience (£10)" : "Player (£6)" };
     Object.entries(v).forEach(([k, x]) => x && u.searchParams.set(k, x));
@@ -776,6 +780,8 @@
     try {
       const [t] = await q(sb.rpc("ticket", { p_code: code }));
       if (!t) return toast("Ticket not found");
+      // This event's own vetting questions, for the application form (none until add-swingvote-link.sql is run).
+      if (t.apply_form) t.vet = (await q(sb.from("events").select("vet_questions").eq("id", t.event_id)).catch(() => []))[0]?.vet_questions || [];
       modal(`<h2>${esc(t.title)}</h2>
         <p class="muted">${short(parseDay(t.day))} · ${hhmm(t.time)} · ${esc(t.location)}</p>
         <div class="ticket">
@@ -786,7 +792,7 @@
         </div>
         ${t.apply_form && ["pending", "booked", "waitlist"].includes(t.status) ? (t.applied ? '<p class="muted">✓ Application form received.</p>'
           : `<p class="note">${t.status === "pending" ? "<b>Step 2:</b> fill in our application form. The organiser checks it before approving you." : "Please fill in the tournament questions too."}</p>
-            <a class="btn solid block" target="_blank" rel="noopener" href="${esc(applyFormUrl({ ...t, member: !!me, ...(state.applyInfo?.[t.code] || {}) }))}">Fill in the application form</a>`) : ""}
+            <a class="btn solid block" target="_blank" rel="noopener" href="${esc(applyFormUrl({ ...t, member: !!me, ...(state.applyInfo?.[t.code] || {}), vet: t.vet }))}">Fill in the application form</a>`) : ""}
         ${!t.paid && Number(t.amount) > 0 && t.status === "booked" ? `<p class="note">${money(t.amount)} still to pay.</p><button class="btn solid block" data-pay="${esc(t.code)}" data-extra="1">Pay ${money(t.amount)} by card</button>` : ""}
         ${t.status === "pending" && t.apply_form ? `<p class="note">Approval usually takes a day. Come back after 24 hours: tap <b>Applied · Check if approved</b> on the event, on this phone. If you're approved, complete your application by paying ${money(t.amount)}, and your QR ticket appears here. If not, spaces may have been limited: after this preliminary speed chess tournament we will be organising a fuller version, or you can apply again to come as a spectator rather than a participant.</p>
             <p class="muted" style="font-size:14px">Keep your code <b>${esc(t.code)}</b> (a screenshot is fine) in case you change phone.</p>`
@@ -2853,6 +2859,43 @@
     };
   }
 
+  // ---------- SWINGVOTE (The Big Debate) ----------
+  // An event with a SwingVote room code: applicants give their SwingVote ID on the form, the admin sees
+  // whose it is before approving, and the door scan puts them "in the room" on SwingVote.
+  async function swingCall(body) {
+    const { data: { session } } = await sb.auth.getSession();
+    const res = await fetch("/.netlify/functions/swingvote", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` }, body: JSON.stringify(body) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || "Couldn't reach SwingVote");
+    return out;
+  }
+  function swingInfo(b) {
+    const warn = (x) => `<div class="tag warn" style="margin-top:4px">${x}</div>`;
+    const id = b.swing_id ? `<b>${esc(b.swing_id)}</b>` : "";
+    const line = !b.swing_id ? warn("No SwingVote ID given")
+      : b.swing_found ? `<div style="margin-top:4px">SwingVote ${id}: <b>${esc(b.swing_name || "")}</b> ✓</div>`
+      : b.swing_checked_at ? warn(`SwingVote ${id} not found`) : `<div style="margin-top:4px">SwingVote ${id}: not checked yet</div>`;
+    return `${line}<div class="row" style="margin:4px 0">${b.swing_id ? `<button class="btn small" data-swcheck="${b.id}">Check on SwingVote</button>` : ""}<button class="btn small" data-swcheck="${b.id}" data-typed="${esc(b.swing_id || "-")}">${b.swing_id ? "Change ID" : "Add their ID"}</button></div>`;
+  }
+  async function swingAdmit(code, box) {
+    if (!box) return;
+    try {
+      const r = await swingCall({ action: "admit", code });
+      if (r.skip || !box.isConnected) return;
+      const row = (v) => `<div class="list-row"><span class="muted">SwingVote</span><b style="text-align:right">${v}</b></div>`;
+      box.innerHTML = row(r.ok ? `In the room ✓ ${esc(r.name || "")}${r.already ? " (already)" : ""}` : `<span style="color:var(--warn,#e0a030)">Not in the room: ${esc(r.reason || "no SwingVote ID")}</span>`);
+    } catch (e) { if (box.isConnected) box.innerHTML = `<p class="note">SwingVote: ${esc(e.message)}. Add them in SwingVote's room page by their ID.</p>`; }
+  }
+  // The event's own vetting questions (up to 5) and its SwingVote room, in Edit this event.
+  function vetFields(e) {
+    const qs = e.vet_questions || [];
+    return `<div style="grid-column:1/-1"><label>SwingVote room code (The Big Debate; empty = not linked)</label><input data-f="swing_room" value="${esc(e.swing_room || "")}" placeholder="BIGDEBATE-12DEC">
+      <p class="muted" style="font-size:14px;margin-top:4px">When set, applicants must give their SwingVote ID, you see whose it is before approving, and the door scan puts them in the room on SwingVote. Set the room up in SwingVote first (More → The Big Debate room).</p></div>
+      <div style="grid-column:1/-1"><label>This event's vetting questions (on the application form, on top of the usual ones)</label>
+      ${"ABCDE".split("").map((L, i) => `<input data-f="vet${i}" value="${esc(qs[i] || "")}" maxlength="300" placeholder="Vetting question ${L}" style="margin-top:6px">`).join("")}
+      <p class="muted" style="font-size:14px;margin-top:4px">Leave any empty to skip it. They show on this event's Jotform, and the answers come back with the application.</p></div>`;
+  }
+
   // ---------- CHECK-IN AT THE DOOR ----------
   // Checks a ticket in and shows who it is, what they booked, whether they've paid and any note.
   async function checkIn(code, again) {
@@ -2873,9 +2916,11 @@
         ${t.age || t.gender ? row("Age", `${t.age ? esc(t.age) : "?"}${t.gender ? ` · ${esc(t.gender)}` : ""}`) : ""}
         ${t.guest ? row("Guest", t.booked_by ? `invited by ${esc(t.booked_by)}` : "yes") : t.booked_by ? row("Booked by", esc(t.booked_by)) : ""}
         ${row("Payment", payStatus(t))}
+        <div id="ciSwing"></div>
         ${t.age && t.age < 16 ? row("Under 16", t.parent_ok ? "Parent permission given" : '<span style="color:var(--warn,#e0a030)">No parent permission recorded</span>') : ""}
         <div class="form-actions"><button class="btn solid block" id="ciNext">${again ? "Scan the next ticket" : "Done"}</button></div>`, (m) => {
         $("#ciNext", m).onclick = () => { closeModal(); if (again) scanTicket(checkIn); };
+        if (t.status === "booked") swingAdmit(code, $("#ciSwing", m));
       });
     } catch (e) { fail(e); if (again) setTimeout(() => scanTicket(checkIn), 1200); }
   }
@@ -3007,6 +3052,7 @@
     if (!isDoor()) { el.innerHTML = '<div class="empty"><h2>Organisers only</h2></div>'; return; }
     if (!isAdmin()) return doorTools(el);
     loading(el);
+    await loadRace().catch(() => {}); // for the race settings on events
     const [evs, bks, guests, members, fs] = await Promise.all([
       // The newest 40 events, plus weekly ones however long ago they started.
       Promise.all([q(sb.from("events").select("*").order("day", { ascending: false }).limit(40)), q(sb.from("events").select("*").eq("weekly", true))])
@@ -3037,7 +3083,7 @@
         b.age >= 16 && b.age <= 18 ? `16 to 18, parents' consent: ${b.parent_ok ? "yes" : "no"}` : ""].filter(Boolean).join(" · ");
       const form = !e?.apply_form ? "" : b.application ? `<details><summary>Application form answers</summary><p style="white-space:pre-wrap;font-size:14px">${esc(b.application)}</p></details>`
         : `<div class="tag warn" style="margin-top:4px">Application form not in yet</div>`;
-      return `<div style="margin-top:4px">${bits}</div>${form}`;
+      return `<div style="margin-top:4px">${bits}</div>${form}${e?.swing_room ? swingInfo(b) : ""}`;
     };
     const pending = isAdmin() ? members.filter((m) => m.approved === false) : [];
     const ids = pending.map((m) => m.id);
@@ -3132,6 +3178,7 @@
             ${"apply_form" in e ? `<div style="grid-column:1/-1"><label>Application form link (Jotform; when set, non-members apply and wait for approval)</label><input data-f="apply_form" type="url" value="${esc(e.apply_form || "")}" placeholder="https://form.jotform.com/…"></div>
             <div><label>Player places (empty = one kind of ticket)</label><input data-f="player_places" type="number" min="1" value="${e.player_places ?? ""}"></div><div><label>Audience places</label><input data-f="audience_places" type="number" min="0" value="${e.audience_places ?? ""}"></div>
             <div><label>Audience price (£)</label><input data-f="audience_price" type="number" min="0" step="0.5" value="${e.audience_price ?? ""}"></div><div></div>` : ""}
+            ${"vet_questions" in e ? vetFields(e) : ""}
             ${"pre_info" in e ? `<div style="grid-column:1/-1"><label>Before the day (shown on the event and on tickets)</label><textarea data-f="pre_info" rows="4">${esc(e.pre_info || "")}</textarea></div>
             <div style="grid-column:1/-1"><label>Instructions video link (YouTube)</label><input data-f="video_url" type="url" value="${esc(e.video_url || "")}" placeholder="https://www.youtube.com/watch?v=…"></div>` : ""}
             <div style="grid-column:1/-1"><label>Link instead of booking here (optional)</label><input data-f="link" type="url" value="${esc(e.link || "")}" placeholder="https://debate.ourhomelands.co.uk/debates/…"></div>
@@ -3183,7 +3230,7 @@
     // "Run this again": fill Add an event from an earlier event. Everything carries over except the date and venue,
     // including the settings that only show when editing (picture, application form, ticket types, before the day, supervisors).
     let copyFrom = null;
-    const COPY_KEEP = ["image", "apply_form", "player_places", "audience_places", "audience_price", "pre_info", "video_url", "fund_cover", "supervisor_blurb", "sup_door", "sup_crowd", "sup_run",
+    const COPY_KEEP = ["image", "apply_form", "vet_questions", "swing_room", "player_places", "audience_places", "audience_price", "pre_info", "video_url", "fund_cover", "supervisor_blurb", "sup_door", "sup_crowd", "sup_run",
       "race_mode", "race_home_name", "race_home_lat", "race_home_lng", "race_area_miles", "race_radius_m", "race_speed_cap", "race_finish_name", "race_finish_lat", "race_finish_lng"];
     function startCopy(id) {
       const src = evs.find((x) => x.id === id);
@@ -3236,9 +3283,17 @@
     el.querySelectorAll("[data-ok]").forEach((b) => (b.onclick = () => {
       const bk = bks.find((x) => x.id === b.dataset.ok);
       if (evById[bk?.event_id]?.apply_form && !bk.application && !confirm("Their application form isn't in yet. Approve anyway?")) return;
+      if (evById[bk?.event_id]?.swing_room && !bk.swing_found && !confirm("Their SwingVote ID isn't confirmed, so the door scan can't put them in the room. Approve anyway?")) return;
       decide(b.dataset.ok, true);
     }));
     el.querySelectorAll("[data-no]").forEach((b) => (b.onclick = () => confirm("Decline this booking?") && decide(b.dataset.no, false)));
+    el.querySelectorAll("[data-swcheck]").forEach((b) => (b.onclick = async () => {
+      const typed = b.dataset.typed ? prompt("Their SwingVote ID (like SV-4821)", b.dataset.typed === "-" ? "" : b.dataset.typed) : null;
+      if (b.dataset.typed && !typed) return;
+      b.disabled = true;
+      try { const r = await swingCall({ action: "check", booking: b.dataset.swcheck, id: typed || undefined }); toast(r.found ? `SwingVote: ${r.name}` : `${r.code || "That ID"} isn't on SwingVote`); refresh(); }
+      catch (e) { b.disabled = false; fail(e); }
+    }));
     el.querySelectorAll("[data-poster]").forEach((b) => (b.onclick = () => posterModal(evs.find((x) => x.id === b.dataset.poster))));
     // Opened from an event's "Edit this event" button: scroll to it, open at the top of the box.
     const opened = openId && el.querySelector(`details[data-ev="${openId}"]`);
@@ -3259,6 +3314,12 @@
         Object.assign(upd, { apply_form: f("apply_form").trim() || null, player_places: num("player_places"), audience_places: num("audience_places"), audience_price: num("audience_price") });
         if (upd.apply_form && !/^https:\/\//.test(upd.apply_form)) return toast("The application form link should start with https://");
         if (upd.player_places != null) upd.capacity = upd.player_places + (upd.audience_places || 0);
+      }
+      if ($('[data-f="swing_room"]', box)) {
+        const qs = [0, 1, 2, 3, 4].map((i) => f(`vet${i}`).trim());
+        upd.vet_questions = qs.some(Boolean) ? qs : null;
+        upd.swing_room = f("swing_room").trim().toUpperCase() || null;
+        if (upd.swing_room && !/^[A-Z0-9-]{3,30}$/.test(upd.swing_room)) return toast("The SwingVote room code is letters, numbers and dashes, like BIGDEBATE-12DEC");
       }
       if ($('[data-f="pre_info"]', box)) {
         Object.assign(upd, { pre_info: f("pre_info").trim() || null, video_url: f("video_url").trim() || null });

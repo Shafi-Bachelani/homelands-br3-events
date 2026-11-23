@@ -58,8 +58,10 @@ export async function addToEntrantsSheet(submissionId, bookingCode) {
   const ev = b?.events || {};
   const generic = GENERIC.map(() => "");
   const extra = [];
+  // The event's own vetting questions arrive as hidden fields vetA to vetE; their answer boxes are labelled {vetA} etc.
+  const vet = Object.fromEntries(answers.filter((a) => /^vet[A-E]$/i.test(a.name || "")).map((a) => [a.name.slice(3).toUpperCase(), answerOf(a)]));
   for (const a of answers) {
-    const text = plain(a.text) || a.name || "";
+    const text = (plain(a.text) || a.name || "").replace(/\{vet([A-E])\}/gi, (x, L) => vet[L.toUpperCase()] || `Vetting question ${L.toUpperCase()}`);
     const value = answerOf(a);
     if (CODE.test(String(value).trim().toUpperCase()) || /booking ?code/i.test(`${a.name} ${text}`)) continue;
     const i = GENERIC.findIndex(([, re]) => re.test(text) || re.test(a.name || ""));
