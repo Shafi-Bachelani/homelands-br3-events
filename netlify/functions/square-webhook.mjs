@@ -18,10 +18,11 @@ export default async (req) => {
   if (!payment?.id) return json({ ok: true });
   try {
     const booking = payment.order_id ? await bookingBy("square_order_id", payment.order_id) : null;
-    if (booking) await recordPayment(booking, payment);
+    // A £1 first game on a card that already had the offer is refunded, and no longer counts for the booking.
+    const refused = booking ? (await recordPayment(booking, payment)) === "intro-refused" : false;
     // Every payment is kept for the Square check; a subscription payment goes into the Family Events fund.
     // If the database isn't ready for that yet, a booking's payment is still recorded above.
-    const kept = applyPayment(payment, booking);
+    const kept = applyPayment(payment, refused ? null : booking);
     if (booking) await kept.catch(() => {}); else await kept;
     return json({ ok: true });
   } catch (e) {

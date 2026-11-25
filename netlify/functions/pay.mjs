@@ -12,7 +12,7 @@ export default async (req) => {
   const { code, confirm, info, guest, extra } = await req.json().catch(() => ({}));
   if (!code) return json({ error: "Missing booking code." }, 400);
   try {
-    const booking = await bookingBy("code", String(code).trim().toUpperCase());
+    let booking = await bookingBy("code", String(code).trim().toUpperCase());
     if (!booking) return json({ error: "Booking not found." }, 404);
     const names = await guestNames(booking);
 
@@ -23,13 +23,22 @@ export default async (req) => {
       return json({ ...names, pitch: !!booking.pitch_link, code: booking.code, paid, status: booking.status, amount: due(booking), topup: booking.paid && booking.topup_method === "link", created_at: booking.created_at, event: { title: ev.title, day: ev.day, time: ev.time, kind: ev.kind } });
     }
 
-    if (confirm || settled(booking)) return json({ paid: await confirmBooking(booking) });
+    if (confirm || settled(booking)) {
+      const paid = await confirmBooking(booking);
+      if (paid || !confirm) return json({ paid });
+      // The card had already been used for the new member offer: tell them it was refunded and what's due now.
+      const [now] = (await db(`bookings?id=eq.${booking.id}&select=intro_refused,amount,credit_used`).catch(() => null)) || [];
+      return json({ paid: false, ...(now?.intro_refused ? { introRefused: true, amount: Number(now.amount) - Number(now.credit_used || 0) } : {}) });
+    }
     if (booking.status !== "booked") return json({ error: "This booking is on the waitlist, so there's nothing to pay yet." }, 400);
+    // If they started paying earlier and finished, don't charge twice.
+    if (booking.square_order_id) {
+      if (await confirmBooking(booking)) return json({ paid: true });
+      booking = (await bookingBy("id", booking.id)) || booking; // the price may have changed (new member offer refused)
+    }
     // Any credit the member put towards it is taken off what the card pays.
     const pence = Math.round(due(booking) * 100);
     if (!(pence > 0)) return json({ error: "There's nothing to pay for this booking." }, 400);
-    // If they started paying earlier and finished, don't charge twice.
-    if (booking.square_order_id && (await confirmBooking(booking))) return json({ paid: true });
 
     const ev = booking.events || {};
     const when = ev.day ? new Date(`${ev.day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/London" }) : "";

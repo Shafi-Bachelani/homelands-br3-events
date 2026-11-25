@@ -34,9 +34,20 @@
     if (!session) { me = null; return; }
     const { data } = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
     me = data ? { ...data, email: session.user.email } : null;
+    if (me) noteDevice();
     // Events this person supervises, while their access lasts (empty until add-event-supervisors.sql is run).
     if (me) me.sup = await sb.from("event_supervisors").select("event_id,role,events(*)").eq("user_id", me.id)
       .then((r) => (r.data || []).filter((x) => x.events?.day && (x.events.weekly || supUntil(x.events) > new Date())), () => []);
+  }
+  // A random code for this phone, so the admin can see when two accounts were used on the same phone.
+  // Only a flag on the approval screen, never a block. Sent once each time the app opens.
+  let deviceNoted = "";
+  function noteDevice() {
+    if (deviceNoted === me.id) return;
+    deviceNoted = me.id;
+    let id = "";
+    try { id = localStorage.getItem("homelands-device") || ""; if (!id) { id = crypto.randomUUID(); localStorage.setItem("homelands-device", id); } } catch { return; }
+    sb.rpc("note_device", { p_device: id }).then(() => {}, () => {});
   }
   // ---------- event supervisors ----------
   // Shafi's call for supervisors (20 Nov), shown on every advert that has applications open and no blurb of its own.
@@ -1566,6 +1577,7 @@
       if (mine) {
         const st = mine.charge === "covered" ? "Booked, covered by your kitty" : mine.paid ? (mine.method === "credit" ? "Booked, paid with credit" : mine.method === "card" ? "Booked and paid by card" : "Booked and paid") + (mine.method !== "credit" && Number(mine.credit_used) > 0 ? `, ${money(mine.credit_used)} of it from your credit` : "") : "Booked, not paid yet";
         body = `<p><b>${st}.</b> You're number ${bookings.indexOf(mine) + 1} on the list.</p>
+          ${mine.intro_refused && !mine.paid ? `<p class="note">The card you paid with has already had the £1 new member offer on another account, so this game is the full ${money(mine.amount)}. Your £1 has been refunded to that card (it can take a few days to show).</p>` : ""}
           <button class="btn" data-ticket="${esc(mine.code)}" style="margin-bottom:10px">Show my ticket (QR code)</button>
           ${!mine.paid ? `<p class="note">Please pay <b>${money(cashPart(mine))}</b>${Number(mine.credit_used) > 0 ? ` (${money(mine.credit_used)} of the ${money(mine.amount)} came from your credit)` : ""} ${new Date(mine.created_at) > payBy ? "within <b>30 minutes</b> of booking" : "before <b>Thursday 11pm</b>"}, or your place is released and you can't rebook this game.${me.family ? " Pay the organiser by bank transfer." : " Pay by card here, or by bank transfer to the organiser."}</p>
             ${me.family ? "" : `<button class="btn solid" data-pay="${esc(mine.code)}" style="margin-bottom:10px">Pay ${money(cashPart(mine))} by card</button>`}` : ""}
@@ -1591,7 +1603,7 @@
             <label class="check"><input type="radio" name="useCr" value="1" ${use ? "checked" : ""}> Use it towards this booking</label>
             <label class="check"><input type="radio" name="useCr" value="0" ${use ? "" : "checked"}> Keep it for later and pay in full</label></div>` : ""}
           <div class="choices">
-            ${MP < P ? `<div><b>£1 · your first game</b><span class="muted">New member offer: your first game is just £1, and the other ${money(P - MP).replace(".00", "")} comes from the events fund.</span><button class="btn solid small" data-choice="payg">${label(MP)}</button></div>`
+            ${MP < P ? `<div><b>£1 · your first game</b><span class="muted">New member offer: your first game is just £1, and the other ${money(P - MP).replace(".00", "")} comes from the events fund. One offer per person and per bank card.</span><button class="btn solid small" data-choice="payg">${label(MP)}</button></div>`
               : `<div><b>${P$} · this game</b><span class="muted">Pay as you play, just this Friday.${P < 6 ? " Launch offer price." : ""}</span><button class="btn solid small" data-choice="payg">${label(P)}</button></div>`}
             <div><b>£15 · kitty</b><span class="muted">Every game until the kitty resets. This is week ${week} of up to 5.${use ? ` You pay ${money(left(15))}${left(15) ? " by card" : ""}.` : ""}</span><button class="btn small" id="kittyAsk">Choose the kitty</button></div>
           </div>`;
@@ -1807,7 +1819,7 @@
     const expected = r2(Math.max(here.length - kittyHere - newKitty, 0) * P + newKitty * 15);
     const taken = r2(grand + T.credit); // what the players who count paid, credit included
     const c = (v) => `<td class="amt">${v ? (v < 0 ? `(${Math.abs(v).toFixed(2)})` : Number(v).toFixed(2)) : "–"}</td>`; // £ is in the heading; minus in brackets
-    const who = (b) => `${esc(b.display_name)}<div class="muted" style="font-size:12px">${b.charge === "kitty" ? "Kitty £15" : `Pay & play ${money(b.amount)}`}${b.removed ? "" : b.checked_in ? "" : b.charge === "payg" && b.paid && b.method !== "owes" ? "" : " · not here"}</div>${b.removed || (!b.checked_in && b.charge === "payg" && b.paid && b.method !== "owes") ? `<span class="tag warn">No show${b.removed ? ", removed" : ""}</span>` : ""}
+    const who = (b) => `${esc(b.display_name)}${b.intro_clash ? `<div class="tag warn" style="white-space:normal;height:auto;padding:4px 10px">${esc(b.intro_clash)}</div>` : ""}<div class="muted" style="font-size:12px">${b.charge === "kitty" ? "Kitty £15" : `Pay & play ${money(b.amount)}`}${b.removed ? "" : b.checked_in ? "" : b.charge === "payg" && b.paid && b.method !== "owes" ? "" : " · not here"}</div>${b.removed || (!b.checked_in && b.charge === "payg" && b.paid && b.method !== "owes") ? `<span class="tag warn">No show${b.removed ? ", removed" : ""}</span>` : ""}
       ${b.removed ? "" : full && b.method !== "credit" ? `<select data-meth="${b.id}" ${target.accounts_posted ? "disabled" : ""} style="padding:4px;margin-top:4px;font-size:13px"><option value="">Not paid</option>${Object.entries(METHODS).map(([k, v]) => `<option value="${k}" ${b.method === k ? "selected" : ""}>${v}</option>`).join("")}</select>`
         : !b.paid && b.method !== "credit" ? '<span class="tag warn">Unpaid</span>' : ""}`;
     // Expected and actual, line by line: what the players who came should have paid, then what came in.
@@ -3141,7 +3153,9 @@
           <div class="sup-app"><select data-member>${members.filter((m) => m.approved !== false && !(m.id in inTeam)).map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
           <div class="row" style="gap:8px;margin-top:6px">${rolePick(roles[0])}<button class="btn small" data-sup-add="${e.id}">Add</button></div></div></details>` : ""}</div>`;
     }
-    const [pcs, apps] = ids.length ? await Promise.all([q(sb.from("member_postcodes").select("*").in("user_id", ids)), q(sb.from("applications").select("*").in("user_id", ids))]) : [[], []];
+    const [pcs, apps, alikes] = ids.length ? await Promise.all([q(sb.from("member_postcodes").select("*").in("user_id", ids)), q(sb.from("applications").select("*").in("user_id", ids)),
+      // other accounts that look like the same person (empty until add-intro-card-check.sql is run)
+      sb.rpc("member_lookalikes", { p_ids: ids }).then((r) => r.data || [], () => [])]) : [[], [], []];
     if (!alive()) return;
     el.innerHTML = `<div class="pad" style="padding-top:24px">
       <h1>Organiser tools</h1>
@@ -3153,6 +3167,8 @@
         return `<div class="card" style="padding:14px;margin-bottom:10px"><b>${esc(m.name)}</b>
           <div class="muted">${pc ? `${esc(pc.postcode)}${pc.miles != null ? ` · ${pc.miles} miles from BR3` : " · distance not checked"}` : "No postcode given"} · joined ${short(new Date(m.created_at))}</div>
           ${far ? '<span class="tag warn">Outside 5 miles</span>' : ""}
+          ${alikes.some((x) => x.user_id === m.id) ? `<div class="note lookalike" style="margin-top:8px"><b>⚠ Looks like another account.</b> Check before approving: someone may be joining again for the £1 first game.
+            <ul style="margin:6px 0 0;padding-left:20px">${alikes.filter((x) => x.user_id === m.id).map((x) => `<li><b>${esc(x.other_name || "Unknown")}</b>: ${x.reasons.map(esc).join(", ")}</li>`).join("")}</ul></div>` : ""}
           ${ap ? `<p style="white-space:pre-line;margin:8px 0">${esc(ap.answers || "Application received.")}</p>` : `<p class="muted">No application yet. Removed ${short(new Date(new Date(m.created_at).getTime() + 864e5))} if none arrives.</p>`}
           <div class="row" style="gap:8px"><button class="btn solid small" data-approve="${m.id}">Approve</button><button class="btn small" data-decline="${m.id}" data-name="${esc(m.name)}">Decline</button></div></div>`;
       }).join("")}` : ""}
@@ -3736,6 +3752,7 @@
     history.replaceState(null, "", location.pathname + location.hash);
     try {
       const r = await payApi({ code, confirm: true });
+      if (r.introRefused) return modal(`<h2>New member offer already used</h2><p style="line-height:1.5">The card you paid with has already had the £1 new member offer on another account. The offer is one per person and per bank card, so we've refunded your £1 to that card (it can take a few days to show).</p><p style="line-height:1.5">Your place is still booked. Please pay the full <b>${money(r.amount)}</b> to keep it.</p><div class="form-actions"><button class="btn solid block" data-pay="${esc(code)}">Pay ${money(r.amount)} by card</button></div>`);
       toast(r.paid ? "Payment received, thank you!" : "We haven't had confirmation from Square yet. It'll update shortly.");
     } catch (err) { fail(err); }
   }
