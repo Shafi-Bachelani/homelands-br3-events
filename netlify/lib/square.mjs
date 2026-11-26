@@ -50,7 +50,7 @@ export async function db(path, init = {}) {
   return body;
 }
 
-export const BOOKING_FIELDS = "id,code,amount,credit_used,paid,method,status,charge,display_name,booked_by,pitch_link,created_at,square_order_id,card_fee,topup,topup_method,topup_fee,events(title,day,time,kind)";
+export const BOOKING_FIELDS = "id,code,user_id,intro_cover,amount,credit_used,paid,method,status,charge,display_name,booked_by,pitch_link,created_at,square_order_id,card_fee,topup,topup_method,topup_fee,events(title,day,time,kind)";
 export async function bookingBy(field, value) {
   const rows = await db(`bookings?${field}=eq.${encodeURIComponent(value)}&select=${BOOKING_FIELDS}`);
   return rows?.[0] || null;
@@ -66,6 +66,12 @@ export async function recordPayment(booking, payment) {
     await db(`bookings?id=eq.${booking.id}`, { method: "PATCH", body: JSON.stringify({ topup_method: "card", ...(fee > 0 ? { topup_fee: fee } : {}) }) });
     return true;
   }
+  // New member offer: one £1 first game per bank card. A card that already had it on another account
+  // gets its £1 back, and the place goes back to the full price.
+  if (Number(booking.intro_cover) > 0 && !booking.paid) {
+    const refused = await introCardCheck(booking, payment);
+    if (refused) return refused;
+  }
   const update = { paid: true, method: "card" };
   if (fee > 0) update.card_fee = fee;
   // Events: anything paid over the ticket price is the extra contribution chosen in the app,
@@ -77,6 +83,61 @@ export async function recordPayment(booking, payment) {
   return true;
 }
 
+// ---------- New member offer: one per bank card ----------
+// Square gives every card a fingerprint that stays the same on each payment. A £1 first game paid with a
+// card that already paid for someone else's £1 first game is refunded, and the place goes back to full price.
+// Returns "intro-refused" when that happens, otherwise null (and keeps the card's fingerprint on the booking).
+// Everything here is skipped quietly until add-intro-card-check.sql has been run.
+const cardOf = (payment) => payment?.card_details?.card?.fingerprint || "";
+async function introCardCheck(booking, payment) {
+  const fp = cardOf(payment);
+  if (!fp) return null; // not a card payment, or Square didn't say
+  try {
+    await backfillIntroCards();
+    const earlier = await db(`bookings?card_fingerprint=eq.${encodeURIComponent(fp)}&intro_cover=gt.0&paid=eq.true&id=neq.${booking.id}&select=id,user_id,display_name,events(day)`);
+    const other = (earlier || []).find((b) => b.user_id !== booking.user_id);
+    if (!other) {
+      await db(`bookings?id=eq.${booking.id}`, { method: "PATCH", body: JSON.stringify({ card_fingerprint: fp }) });
+      return null;
+    }
+    const when = other.events?.day ? ` on ${new Date(`${other.events.day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" })}` : "";
+    const note = `Same card as ${other.display_name}'s £1 first game${when}`;
+    const pence = Number((payment.total_money || payment.amount_money)?.amount || 0);
+    try {
+      await square("/v2/refunds", { method: "POST", body: JSON.stringify({
+        idempotency_key: `intro-${payment.id}`.slice(0, 45), payment_id: payment.id,
+        amount_money: { amount: pence, currency: "GBP" }, reason: "New member offer already used with this card",
+      }) });
+    } catch (e) {
+      // Couldn't refund (e.g. Square permissions): keep the payment, and flag it for the admin to sort out.
+      await db(`bookings?id=eq.${booking.id}`, { method: "PATCH", body: JSON.stringify({ card_fingerprint: fp, intro_clash: `${note}. Not refunded automatically: ${e.message}` }) });
+      return null;
+    }
+    // Full price again, unpaid, with no checkout attached. Only if this checkout is still the booking's one.
+    await db(`bookings?id=eq.${booking.id}&square_order_id=eq.${encodeURIComponent(payment.order_id || "")}`, { method: "PATCH", body: JSON.stringify({
+      amount: Number(booking.amount) + Number(booking.intro_cover), intro_cover: 0, paid: false, square_order_id: null,
+      card_fingerprint: fp, intro_refused: true, intro_clash: `${note}. £${(pence / 100).toFixed(2)} refunded, full price now due`,
+    }) });
+    return "intro-refused";
+  } catch (e) {
+    console.error("New member card check:", e.message);
+    return null; // never lose a payment over this check
+  }
+}
+// The £1 first games paid by card before this check existed: fetch their cards from Square once.
+async function backfillIntroCards() {
+  const todo = await db("bookings?intro_cover=gt.0&paid=eq.true&method=eq.card&card_fingerprint=is.null&square_order_id=not.is.null&select=id,square_order_id&limit=40");
+  for (const b of todo || []) {
+    let fp = "";
+    try {
+      const { order } = await square(`/v2/orders/${b.square_order_id}`);
+      const pid = order?.tenders?.find((t) => t.payment_id)?.payment_id;
+      if (pid) fp = cardOf((await square(`/v2/payments/${pid}`)).payment);
+    } catch {}
+    await db(`bookings?id=eq.${b.id}`, { method: "PATCH", body: JSON.stringify({ card_fingerprint: fp || "-" }) });
+  }
+}
+
 // Asks Square whether this booking's checkout has been paid, and records it if so.
 export async function confirmBooking(booking) {
   if (!booking.square_order_id) return settled(booking);
@@ -85,6 +146,7 @@ export async function confirmBooking(booking) {
   if (!paymentId) return settled(booking);
   const { payment } = await square(`/v2/payments/${paymentId}`);
   const paid = await recordPayment(booking, payment);
+  if (paid === "intro-refused") { await applyPayment(payment, null).catch(() => {}); return false; }
   await applyPayment(payment, booking).catch(() => {}); // for the Square check
   return paid || settled(booking);
 }
@@ -235,8 +297,8 @@ export async function syncPayments(from, to) {
     // Payments not matched yet are looked at again, in case they're a Family Events subscription.
     const same = h && h.kind !== "other" && h.status === p.status && Number(h.fee) === fee && Number(h.refunded) === pounds(p.refunded_money) && (h.kind === "booking") === !!b;
     if (same) continue;
-    if (b) await recordPayment(b, p);
-    const row = await applyPayment(p, b);
+    const refused = b ? (await recordPayment(b, p)) === "intro-refused" : false;
+    const row = await applyPayment(p, refused ? null : b);
     const kept = Array.isArray(row) ? row[0] : row;
     if (kept?.kind === "subscription" && h?.kind !== "subscription") family++;
     if (!h || !(h.status === p.status && Number(h.fee) === fee && h.kind === kept?.kind)) updated++;
