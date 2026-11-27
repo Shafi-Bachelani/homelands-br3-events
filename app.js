@@ -696,7 +696,8 @@
   const applyFormUrl = (t) => {
     const u = new URL(t.apply_form);
     // Members answer only the tournament questions: the app already has their name, age and ticket type.
-    (t.vet || []).forEach((x, i) => x && u.searchParams.set(`vet${"ABCDE"[i]}`, x));
+    // Jotform lower-cases unique names, so the hidden fields are veta to vete.
+    (t.vet || []).forEach((x, i) => x && u.searchParams.set(`vet${"abcde"[i]}`, x));
     if (t.member) { u.searchParams.set("q3_textbox1", t.code); u.searchParams.set("member", "Yes"); return u.toString(); }
     const v = { q3_textbox1: t.code, yourFull: t.display_name, yourName: t.handle, q4_radio2: t.ticket_type === "audience" ? "Non-playing audience (£10)" : "Player (£6)" };
     Object.entries(v).forEach(([k, x]) => x && u.searchParams.set(k, x));
