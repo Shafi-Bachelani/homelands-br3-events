@@ -755,7 +755,15 @@
             if (link === "blocked") { closeModal(); return toast("Sorry, we can't take an application from you. Please contact the organiser."); }
           }
           state.applyInfo = { ...(state.applyInfo || {}), [r.code]: { event: ev.id, age: age(), linked, adult, member: !guest } }; save();
-          closeModal(); await refresh(); showTicket(r.code);
+          closeModal();
+          // Straight on to the application form; the ticket stays saved on the phone for approval, payment and the QR code.
+          if (ev.apply_form) {
+            const vet = "vet_questions" in ev ? ev.vet_questions : (await q(sb.from("events").select("vet_questions").eq("id", ev.id)).catch(() => []))[0]?.vet_questions;
+            history.replaceState(null, "", `#ticket:${r.code}`); // coming back to the app shows their ticket
+            location.href = applyFormUrl({ apply_form: ev.apply_form, code: r.code, display_name: name, handle, ticket_type: t, age: age(), linked, adult, member: !guest, vet: vet || [] });
+            return;
+          }
+          await refresh(); showTicket(r.code);
         } catch (e) { $("#ok", m).disabled = false; fail(e); }
       };
     });
