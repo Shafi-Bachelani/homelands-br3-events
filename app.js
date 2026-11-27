@@ -698,13 +698,15 @@
     // Members answer only the tournament questions: the app already has their name, age and ticket type.
     // Jotform lower-cases unique names, so the hidden fields are veta to vete.
     (t.vet || []).forEach((x, i) => x && u.searchParams.set(`vet${"abcde"[i]}`, x));
-    if (t.member) { u.searchParams.set("q3_textbox1", t.code); u.searchParams.set("member", "Yes"); return u.toString(); }
+    // Jotform reads "+" literally, so spaces must go as %20 (a real "+" is already %2B).
+    const out = () => u.toString().replace(/\+/g, "%20");
+    if (t.member) { u.searchParams.set("q3_textbox1", t.code); u.searchParams.set("member", "Yes"); return out(); }
     const v = { q3_textbox1: t.code, yourFull: t.display_name, yourName: t.handle, q4_radio2: t.ticket_type === "audience" ? "Non-playing audience (£10)" : "Player (£6)" };
     Object.entries(v).forEach(([k, x]) => x && u.searchParams.set(k, x));
     if (t.age) u.searchParams.set("q8_number6", t.age);
     if (t.linked) u.searchParams.set("q14_textbox12", t.linked);
     if (t.adult) u.searchParams.set("q11_textbox9", t.adult);
-    return u.toString();
+    return out();
   };
   // Footballers' discount on an event (met by the Footballing Events fund): what the signed-in member gets off.
   const myDiscount = async (ev) => (me && Number(ev.fund_cover) > 0 ? Number(await q(sb.rpc("my_footballer_discount", { p_event: ev.id })).catch(() => 0)) || 0 : 0);
