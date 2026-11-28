@@ -200,9 +200,9 @@
   // The race screens (race.js) load only when a race is opened, so nobody else downloads them.
   let raceP = null;
   const loadRace = () => raceP || (raceP = new Promise((ok, no) => { const s = document.createElement("script"); s.src = "race.js"; s.onload = ok; s.onerror = () => { raceP = null; no(new Error("Couldn't load the race screens. Check your connection.")); }; document.head.appendChild(s); }));
-  const ROUTES = { race: async (el, alive, arg) => { await loadRace(); return window.RACE.screen(el, alive, arg); }, about, home: about, events, groups, grouplist, accounts, chat, schedule, more, services, counselling, messages, notifications, account, football, admin, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink };
-  const PARENT = { race: "events", grouplist: "groups", accounts: "groups", chat: "groups", services: "more", counselling: "more", football: "events", funds: "more", eventaccounts: "more", weekly: "more", squarecheck: "more", supervisors: "more", supervising: "more", footballadmin: "more", guest: null, ticket: null, account: null, welcome: "more", join: "more", about: "more", admin: "more", messages: null, notifications: null };
-  let lastTab = "events", seq = 0;
+  const ROUTES = { race: async (el, alive, arg) => { await loadRace(); return window.RACE.screen(el, alive, arg); }, about, home: about, events, groups, grouplist, accounts, chat, schedule, more, services, counselling, messages, notifications, account, football, admin, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink, visitors };
+  const PARENT = { race: "events", grouplist: "groups", accounts: "groups", chat: "groups", services: "more", counselling: "more", football: "events", funds: "more", eventaccounts: "more", weekly: "more", squarecheck: "more", supervisors: "more", supervising: "more", footballadmin: "more", guest: null, ticket: null, account: null, welcome: "more", join: "more", about: "more", admin: "more", visitors: "more", messages: null, notifications: null };
+  let lastTab = "events", seq = 0, lastHash = null, lastEvent = "", linkOpen = "";
 
   function go(route) { if (location.hash.slice(1) === route) render(); else location.hash = route; }
   async function render() {
@@ -218,6 +218,8 @@
     const token = ++seq, alive = () => token === seq;
     view.innerHTML = "";
     view.scrollTo(0, 0);
+    // Count the view once per opening of a screen (not when it re-draws itself after a change).
+    if (location.hash !== lastHash) { lastHash = location.hash; lastEvent = ""; countVisit(ROUTES[route] ? route : "events"); }
     try { await fn(view, alive, arg); } catch (e) { if (alive()) view.innerHTML = `<div class="empty"><h2>Something went wrong</h2><p class="muted">${esc(e.message)}</p><button class="btn solid" data-go="${route}" style="margin-top:16px">Try again</button></div>`; }
   }
   // Re-renders the current screen in place, keeping the scroll position.
@@ -230,6 +232,115 @@
   // Tap a receipt photo to see it full size.
   document.addEventListener("click", (e) => { const i = e.target.closest("img[data-zoom]"); if (i) modal(`<button class="close" aria-label="Close">×</button><img src="${esc(i.getAttribute("src"))}" alt="" style="width:100%;border-radius:8px;margin-top:30px">`); });
   $("#backBtn").addEventListener("click", () => (history.length > 1 ? history.back() : go("events")));
+
+  // ---------- VISITOR COUNTER ----------
+  // Each time a screen is opened, the app sends a tiny note to the "visit" function: which screen (and
+  // which event, for an event's details), whether the person is signed in, and two yes/no flags. Nothing
+  // personal goes: no name, no ID, no IP kept. The function adds the country, region and city Netlify reads
+  // from the connection, and only running totals are stored. This phone remembers which screens it has
+  // already been counted on today (UK time), so a person counts as one visitor a day. The admin isn't counted.
+  const VISIT_KEY = "homelands-visit-day";
+  const ukDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+  function countVisit(page, eventId = "", via = "app") {
+    if (isAdmin() || !location.protocol.startsWith("http")) return;
+    const day = ukDay(), key = page + ":" + eventId;
+    let seen = null;
+    try { seen = JSON.parse(localStorage.getItem(VISIT_KEY) || "null"); } catch {}
+    if (!seen || seen.day !== day || !Array.isArray(seen.p)) seen = { day, p: [] };
+    const body = { page, event: eventId, via, member: !!me, newDay: !seen.p.length, newPage: !seen.p.includes(key) };
+    if (body.newPage && seen.p.length < 200) seen.p.push(key);
+    try { localStorage.setItem(VISIT_KEY, JSON.stringify(seen)); } catch {}
+    try { fetch("/.netlify/functions/visit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true }).catch(() => {}); } catch {}
+  }
+  const PAGE_NAME = { events: "Events", event: "An event's details", about: "About us", home: "About us", groups: "Chats", grouplist: "Joined events", accounts: "Accounts chats", chat: "A chat",
+    schedule: "Schedule", leaderboard: "Leaderboard", more: "More", services: "Services", counselling: "Counselling", messages: "Messages", notifications: "Phone notifications", account: "Sign in / my account",
+    football: "Friday Football", funds: "Funds & accounts", eventaccounts: "Events accounts", weekly: "Weekly accounts", squarecheck: "Square check", supervisors: "Football Supervisors",
+    supervising: "Supervisor tools", footballadmin: "Football Accounts", guest: "Guest page", welcome: "Welcome & agreement", join: "How to join", ticket: "A ticket", race: "Race", admin: "Admin tools", visitors: "Visitor counter" };
+  const SPANS = [["1", "Today"], ["7", "Past week"], ["30", "Past month"], ["365", "Past year"]];
+  const flag = (cc) => (/^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "🌐");
+  let countryName = (cc) => cc || "Unknown";
+  try { const dn = new Intl.DisplayNames(["en-GB"], { type: "region" }); countryName = (cc) => (cc ? dn.of(cc) || cc : "Unknown"); } catch {}
+  async function visitors(el, alive, arg = "7") {
+    if (!isAdmin()) { el.innerHTML = '<div class="empty"><h2>Admin only</h2></div>'; return; }
+    const span = SPANS.some(([k]) => k === arg) ? arg : "7";
+    loading(el);
+    let st;
+    try { st = await q(sb.rpc("visit_stats", { p_days: Number(span) })); }
+    catch (e) {
+      if (!alive()) return;
+      el.innerHTML = `<div class="events"><div class="card fb"><h2>Visitor counter</h2><p class="muted">The counter isn't set up yet. Run <b>supabase/add-visitor-counter.sql</b> in Supabase (SQL Editor), then open this page again.</p><p class="muted" style="font-size:13px">${esc(e.message)}</p></div></div>`;
+      return;
+    }
+    // Event names and bookings for the events people looked at.
+    const ids = st.events.map((e) => e.event_id).filter(Boolean);
+    const [evs, bks] = ids.length ? await Promise.all([
+      q(sb.from("events").select("id,title,day,time").in("id", ids)).catch(() => []),
+      q(sb.from("bookings").select("event_id,status,user_id").in("event_id", ids).neq("status", "cancelled").neq("status", "declined")).catch(() => []),
+    ]) : [[], []];
+    if (!alive()) return;
+    const evById = Object.fromEntries(evs.map((e) => [e.id, e]));
+    const booked = {}, guestBooked = {};
+    bks.forEach((b) => { booked[b.event_id] = (booked[b.event_id] || 0) + 1; if (!b.user_id) guestBooked[b.event_id] = (guestBooked[b.event_id] || 0) + 1; });
+    const sum = (rows, k) => rows.reduce((t, r) => t + (r[k] || 0), 0);
+    const tVisitors = sum(st.days, "visitors"), tGuests = sum(st.days, "guests"), tViews = sum(st.days, "views");
+    const places = st.countries.filter((c) => c.country).length;
+    const n = (x) => Number(x || 0).toLocaleString("en-GB");
+    // Bars: one a day, or one a month for the past year. The gold part is people not signed in.
+    let bars = st.days.map((d) => ({ label: d.day, visitors: d.visitors, guests: d.guests || 0 }));
+    if (span === "365") {
+      const m = {};
+      bars.forEach((b) => { const k = b.label.slice(0, 7); m[k] = m[k] || { label: k, visitors: 0, guests: 0 }; m[k].visitors += b.visitors; m[k].guests += b.guests; });
+      bars = Object.values(m);
+    } else {
+      // fill in days with no visits so the bars line up with the calendar
+      const have = Object.fromEntries(bars.map((b) => [b.label, b])), out = [], d = parseDay(ukDay());
+      for (let i = Number(span) - 1; i >= 0; i--) { const x = new Date(d); x.setDate(d.getDate() - i); const k = isoDay(x); out.push(have[k] || { label: k, visitors: 0, guests: 0 }); }
+      bars = out;
+    }
+    const top = Math.max(1, ...bars.map((b) => b.visitors));
+    const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const barLabel = (k) => (k.length === 7 ? MON[Number(k.slice(5)) - 1] : `${Number(k.slice(8))} ${MON[Number(k.slice(5, 7)) - 1]}`);
+    const chart = `<div class="vc-chart${bars.length > 14 ? " dense" : ""}">${bars.map((b) => `<div class="vc-col" title="${esc(barLabel(b.label))}: ${b.visitors} visitors, ${b.guests} not signed in">
+        <span class="vc-n">${b.visitors || ""}</span>
+        <div class="vc-bar" style="height:${Math.round((b.visitors / top) * 85)}%"><div class="vc-guest" style="height:${b.visitors ? Math.round((b.guests / b.visitors) * 100) : 0}%"></div></div>
+        <span class="vc-l">${esc(barLabel(b.label))}</span></div>`).join("")}</div>
+      <p class="vc-key"><span class="vc-sw"></span> Signed-in members <span class="vc-sw gold"></span> Not signed in</p>`;
+    const meter = (v, max) => `<div class="vc-meter"><i style="width:${Math.max(2, Math.round((v / Math.max(1, max)) * 100))}%"></i></div>`;
+    const evRows = st.events.filter((e) => e.event_id).map((e) => {
+      const ev = evById[e.event_id];
+      return `<tr><td>${ev ? `<b>${esc(ev.title)}</b><br><span class="muted" style="font-size:12px">${ev.day ? esc(short(parseDay(ev.day))) : "No date"}</span>` : '<span class="muted">Deleted event</span>'}
+          <br><span class="muted" style="font-size:12px">${n(e.views)} views · ${n(e.link_views)} from a link or QR</span></td>
+        <td class="amt">${n(e.visitors)}</td><td class="amt">${n(e.guests)}</td><td class="amt"><b>${n(booked[e.event_id])}</b>${guestBooked[e.event_id] ? `<br><span class="muted" style="font-size:12px">${guestBooked[e.event_id]} not members</span>` : ""}</td></tr>`;
+    }).join("");
+    const maxC = Math.max(1, ...st.countries.map((c) => c.visitors));
+    const maxU = Math.max(1, ...st.uk.map((u) => u.visitors));
+    const ukTotal = sum(st.countries.filter((c) => c.country === "GB"), "visitors");
+    el.innerHTML = `<div class="events"><div class="card fb"><h2>Visitor counter</h2>
+      <p class="muted">Who's looking at the app. No names, IP addresses or other personal details are kept, only totals.</p>
+      <div class="chips" id="vcSpan">${SPANS.map(([k, v]) => `<button data-span="${k}" class="${k === span ? "on" : ""}">${v}</button>`).join("")}</div>
+      <div class="stats four"><div><span>Visitors</span><b>${n(tVisitors)}</b></div><div><span>Not signed in</span><b>${n(tGuests)}</b></div><div><span>Screens viewed</span><b>${n(tViews)}</b></div><div><span>Countries</span><b>${n(places)}</b></div></div>
+      ${span === "1" ? "" : `<p class="muted" style="font-size:13px">A visitor is one phone or computer on one day, so someone who comes back on 3 days counts 3 times.</p>`}
+      <h3>${span === "365" ? "Visitors each month" : "Visitors each day"}</h3>${chart}
+    </div>
+    <div class="card fb"><h2>Events</h2>
+      <p class="muted" style="font-size:13px">How many people opened each event's details, and how many have booked or applied.</p>
+      ${evRows ? `<div class="scroll"><table class="vc-t"><tr><th>Event</th><th class="amt">People</th><th class="amt">Not signed in</th><th class="amt">Booked</th></tr>${evRows}</table></div>` : '<p class="muted">No event views yet.</p>'}
+    </div>
+    <div class="card fb"><h2>Screens</h2>
+      ${st.pages.length ? `<div class="scroll"><table class="vc-t"><tr><th>Screen</th><th class="amt">Views</th><th class="amt">People</th><th class="amt">Not signed in</th></tr>${st.pages.map((p) => `<tr><td>${esc(PAGE_NAME[p.page] || p.page)}</td><td class="amt">${n(p.views)}</td><td class="amt">${n(p.visitors)}</td><td class="amt">${n(p.guests)}</td></tr>`).join("")}</table></div>` : '<p class="muted">No views yet.</p>'}
+    </div>
+    <div class="card fb"><h2>Where they're looking from</h2>
+      <div class="chips" id="vcWhere"><button data-where="uk" class="on">UK</button><button data-where="world">World</button></div>
+      <div id="vcUK">${st.uk.length ? `<p class="muted" style="font-size:13px">${n(ukTotal)} visitors in the UK. Town or city is worked out from the internet connection, so it can be a nearby town.</p>
+        ${st.uk.slice(0, 40).map((u) => `<div class="vc-place"><span>${esc(u.city || "Somewhere in the UK")}${u.region && u.region !== u.city ? ` <span class="muted">· ${esc(u.region)}</span>` : ""}</span><b>${n(u.visitors)}</b>${meter(u.visitors, maxU)}</div>`).join("")}` : '<p class="muted">No UK visitors yet.</p>'}</div>
+      <div id="vcWorld" hidden>${st.countries.length ? st.countries.map((c) => `<div class="vc-place"><span>${flag(c.country)} ${esc(countryName(c.country))}</span><b>${n(c.visitors)}</b>${meter(c.visitors, maxC)}</div>`).join("") : '<p class="muted">No visitors yet.</p>'}</div>
+    </div></div>`;
+    el.querySelectorAll("[data-span]").forEach((b) => (b.onclick = () => { if (b.dataset.span !== span) visitors(el, alive, b.dataset.span); }));
+    el.querySelectorAll("[data-where]").forEach((b) => (b.onclick = () => {
+      el.querySelectorAll("[data-where]").forEach((o) => o.classList.toggle("on", o === b));
+      $("#vcUK", el).hidden = b.dataset.where !== "uk"; $("#vcWorld", el).hidden = b.dataset.where !== "world";
+    }));
+  }
 
   // ---------- ABOUT US ----------
   function about(el) {
@@ -458,6 +569,7 @@
     el.querySelectorAll("[data-ticket]").forEach((b) => (b.onclick = () => showTicket(b.dataset.ticket)));
     el.querySelectorAll("[data-join]").forEach((b) => (b.onclick = () => joinGroup(b.dataset.join)));
     const detail = (ev) => {
+      if (ev && ev.id !== lastEvent) { lastEvent = ev.id; countVisit("event", ev.id, linkOpen === ev.id ? "link" : "app"); linkOpen = ""; }
       const card = el.querySelector(`[data-event="${ev.id}"]`)?.closest("article");
       const act = card?.querySelector(".event-foot .go");
       modal(`${picOf(ev) ? `<img class="event-pic modal-pic" src="${esc(ev.image || (ev.kind === "football" ? FOOTIE : picOf(ev)))}" alt="">` : ""}<h2>${esc(ev.title)}</h2><p class="muted">${ev.day ? fmtEvent(ev) : "Date to be confirmed"}<br>${esc(ev.location || "")}</p><p style="line-height:1.5;white-space:pre-wrap">${escLinks(ev.details || "")}</p>${ytCards(ev.details)}
@@ -476,7 +588,7 @@
     el.querySelectorAll("[data-wwd]").forEach((b) => (b.onclick = () => typeSheet(wwdTypes[b.dataset.wwd], detail)));
     // A shared link or QR code opens that event straight away.
     const linked = arg && list.find((x) => x.id === arg);
-    if (linked) { history.replaceState(null, "", location.pathname + "#events"); detail(linked); }
+    if (linked) { history.replaceState(null, "", location.pathname + "#events"); lastHash = location.hash; linkOpen = linked.id; detail(linked); }
   }
   // "What we do": one card for each kind of event we run, made from the real events (upcoming and past),
   // so people can see the variety at a glance. Events with the same name (ignoring dates and numbers) count as one kind.
@@ -2738,6 +2850,7 @@
       <button class="menu-row" data-to="footballadmin">${ICON.ball}<span>Football Accounts ${ICON.chev}</span></button>
       <button class="menu-row" data-to="eventaccounts">${ICON.cal}<span>Events accounts to post ${ICON.chev}</span></button>
       <button class="menu-row" data-to="weekly">${ICON.poll}<span>Weekly accounts ${ICON.chev}</span></button>
+      <button class="menu-row" data-to="visitors">${ICON.poll}<span>Visitor counter ${ICON.chev}</span></button>
       <button class="menu-row" data-to="admin">${ICON.tools}<span>Admin tools ${ICON.chev}</span></button>` : ""}`;
     el.querySelectorAll("[data-to]").forEach((b) => (b.onclick = () => go(b.dataset.to)));
   }

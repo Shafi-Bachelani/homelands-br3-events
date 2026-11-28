@@ -491,3 +491,25 @@ input.mini { width: 72px; }
 .race-shutter:disabled { opacity: .4; }
 .race-result { font-size: 16px; color: var(--text); }
 @media (max-width: 420px) { .race-kpis { grid-template-columns: 1fr 1fr; } }
+
+/* Visitor counter (admin) */
+.vc-chart { display: flex; align-items: flex-end; gap: 4px; height: 170px; margin: 8px 0 4px; padding-bottom: 34px; position: relative; }
+.vc-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+.vc-bar { width: 100%; max-width: 34px; background: var(--green); border-radius: 4px 4px 0 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; min-height: 1px; }
+.vc-guest { background: var(--gold); width: 100%; }
+.vc-n { font-size: 11px; color: var(--muted); margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.vc-l { position: absolute; bottom: -30px; font-size: 11px; color: var(--muted); white-space: nowrap; text-align: center; line-height: 1.1; width: 100%; overflow: hidden; }
+.vc-chart.dense { gap: 2px; }
+.vc-chart.dense .vc-n { display: none; }
+.vc-chart.dense .vc-col .vc-l { visibility: hidden; }
+.vc-chart.dense .vc-col:nth-child(5n+1) .vc-l { visibility: visible; overflow: visible; }
+.vc-key { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vc-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--green); }
+.vc-sw.gold { background: var(--gold); margin-left: 8px; }
+.vc-place { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.vc-place b { font-variant-numeric: tabular-nums; }
+.vc-meter { grid-column: 1 / -1; height: 6px; background: var(--field); border-radius: 3px; overflow: hidden; }
+.vc-meter i { display: block; height: 100%; background: var(--green); border-radius: 3px; }
+.scroll table.vc-t th, .scroll table.vc-t td:first-child { white-space: normal; }
+.scroll table.vc-t th { font-size: 13px; vertical-align: bottom; }
+.scroll table.vc-t th.amt { width: 64px; }
