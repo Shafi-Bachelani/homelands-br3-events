@@ -823,7 +823,7 @@
   // Footballers' discount on an event (met by the Footballing Events fund): what the signed-in member gets off.
   const myDiscount = async (ev) => (me && Number(ev.fund_cover) > 0 ? Number(await q(sb.rpc("my_footballer_discount", { p_event: ev.id })).catch(() => 0)) || 0 : 0);
   const discountNote = (ev, off) => (off > 0 ? `<p class="note" style="line-height:1.5">⚽ <b>Footballers' price.</b> As a footballing member who has played with us, you pay ${money(Number(ev.price) - off)}: the Footballing Events fund pays the other ${money(off)} of your own ${ev.player_places != null ? "player " : ""}ticket.</p>`
-    : me && Number(ev.fund_cover) > 0 ? `<p class="muted" style="font-size:14px;line-height:1.5">Footballing members who have paid for and played a football game with us get ${money(Number(ev.fund_cover))} off their own ${ev.player_places != null ? "player " : ""}ticket, from the Footballing Events fund.</p>` : "");
+    : me && Number(ev.fund_cover) > 0 ? `<p class="muted" style="font-size:14px;line-height:1.5">Footballing members who have paid for and played a football game with us pay just ${money(Math.max(0, Number(ev.price) - Number(ev.fund_cover)))} for their own ${ev.player_places != null ? "player " : ""}ticket: the Footballing Events fund pays the other ${money(Number(ev.fund_cover))}.</p>` : "");
   async function applySheet(ev) {
     if (!me && appliedHere(ev)) return showTicket(appliedHere(ev));
     const off = await myDiscount(ev);
@@ -1444,7 +1444,8 @@
     // Footballers' discount: footballers paid less, so the Footballing Events fund bears it through this event's profit or loss.
     const fbDisc = bks.filter((b) => b.paid && b.status === "booked" && Number(b.fund_cover) > 0);
     const fbCover = Math.round(fbDisc.reduce((t, b) => t + Number(b.fund_cover), 0) * 100) / 100;
-    const fbLine = fbCover ? `Footballers' discount: ${fbDisc.length} footballer${fbDisc.length === 1 ? "" : "s"} paid ${money(fbCover)} less in total, met by the Footballing Events fund (already in the profit or loss below)` : "";
+    const fbEach = new Set(fbDisc.map((b) => Number(b.fund_cover))).size === 1 ? Number(fbDisc[0].fund_cover) : null;
+    const fbLine = fbCover ? `Footballers' price: ${fbDisc.length} footballer${fbDisc.length === 1 ? "" : "s"} paid less for their own ticket. ${money(fbCover)}${fbEach ? ` (${money(fbEach)} each)` : ""} is drawn from the Footballing Events fund, already taken off the profit or loss` : "";
 
     const section = (k) => {
       const ls = lines.filter((l) => l.kind === k);
@@ -3334,7 +3335,7 @@
             ${"race_mode" in e ? `<div style="grid-column:1/-1"><label>Race engine (photo check-ins, live map; only for people booked on it)</label><select data-f="race_mode"><option value="">Not a race</option>${Object.entries(window.RACE?.MODES || {}).map(([k, v]) => `<option value="${k}" ${e.race_mode === k ? "selected" : ""}>${v.icon} ${v.name}</option>`).join("")}</select>
               ${e.race_mode ? `<a class="btn small" href="#race:${e.id}" style="margin-top:8px">Open the race (settings are on its Admin tab)</a>` : ""}</div>` : ""}
             <div style="grid-column:1/-1"><label>Linked fund (gets the profit, or pays the loss)</label><select data-f="fund" ${e.accounts_posted ? "disabled" : ""}>${fundOpts(e.fund || "events")}</select></div>
-            ${"fund_cover" in e ? `<div style="grid-column:1/-1"><label>Footballers' discount (£ off their own player ticket, met by the Footballing Events fund; 0 = none)</label><input data-f="fund_cover" type="number" min="0" step="0.5" value="${Number(e.fund_cover || 0)}">
+            ${"fund_cover" in e ? `<div style="grid-column:1/-1"><label>Footballers' price: £ drawn from the Footballing Events fund off their own player ticket (e.g. 5 turns £6 into £1; 0 = none)</label><input data-f="fund_cover" type="number" min="0" step="0.5" value="${Number(e.fund_cover || 0)}">
               <p class="muted" style="font-size:14px;margin-top:4px">Only footballing members who have paid for and turned up to a football game in the app get it, and only while the event is linked to the Footballing Events fund.</p></div>` : ""}
             <div style="grid-column:1/-1"><label>Details</label><textarea data-f="details" rows="6">${esc(e.details || "")}</textarea></div>
             ${"apply_form" in e ? `<div style="grid-column:1/-1"><label>Application form link (Jotform; when set, non-members apply and wait for approval)</label><input data-f="apply_form" type="url" value="${esc(e.apply_form || "")}" placeholder="https://form.jotform.com/…"></div>
