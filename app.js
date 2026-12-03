@@ -554,7 +554,7 @@
     const rank = (e) => (!e.day ? 1 : eventEnd(e) < now ? 2 : 0);
     list.sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? a.title.localeCompare(b.title) : rank(a) === 2 ? eventStart(b) - eventStart(a) : eventStart(a) - eventStart(b)));
     el.innerHTML = `<div class="events">
-      ${offerBanner(list, false)}${introBanner(introOn, false)}
+      ${offerBanner(list, false)}${introBanner(introOn, false)}${footballersBanner(list)}
       ${raceBanner(list, myBk)}
       ${whatWeDo(list)}
       ${isOrg() ? `<a class="btn block" href="#admin">${ICON.tools} Add or manage events</a>` : ""}
@@ -703,6 +703,11 @@
   }
   const introBanner = (on, onFootball) => (on ? `<a class="offer${onFootball ? "" : " footie-offer"}" href="#football"><small>New member offer</small><b>New members, not in the kitty, pay just £1 for their first game</b>
       <span>Whilst the offer lasts.${onFootball ? "" : " Tap to book →"}</span></a>` : "");
+  // An upcoming event with a footballers' price (met by the Footballing Events fund) gets a banner on Events.
+  const footballersBanner = (list) => list.filter((ev) => ev.kind === "event" && ev.fund === "events" && Number(ev.fund_cover) > 0 && Number(ev.price) > 0 && ev.day && eventEnd(ev) > new Date())
+    .map((ev) => { const pay = Math.max(0, Number(ev.price) - Number(ev.fund_cover));
+      return `<div class="offer footie-offer" role="button" tabindex="0" style="cursor:pointer" data-event="${ev.id}"><small>Footballers' price · ${esc(fmtEvent(ev).split(" | ")[0])}</small><b>Footballers pay just ${pay % 1 ? money(pay) : "£" + pay} · ${esc(ev.title)}</b>
+        <span>For footballing members who have paid for and played a game with us. The Footballing Events fund pays the other ${Number(ev.fund_cover) % 1 ? money(Number(ev.fund_cover)) : "£" + Number(ev.fund_cover)}. Tap to see →</span></div>`; }).join("");
   // A football game priced below the usual £6 gets a big banner on Events and Football.
   function offerBanner(games, onFootball) {
     const g = games.filter((e) => e.kind === "football" && e.day && Number(e.price) < 6 && eventEnd(e) > new Date()).sort((a, b) => eventStart(a) - eventStart(b))[0];
