@@ -429,6 +429,16 @@ label.check.risk { font-weight: 700; margin: 4px 0 10px; }
 .wwd-tile b { font-size: 12.5px; line-height: 1.2; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .wwd-dot { position: absolute; top: 2px; right: 12px; width: 13px; height: 13px; border-radius: 50%; background: var(--gold); border: 2px solid var(--bg); }
 .wwd-head { font-size: 19px; margin: 0 0 -8px; }
+.wwd-sub { font-size: 13px; margin: 4px 0 0; line-height: 1.4; }
+.wwd-hits { min-height: 15px; font-size: 11.5px; font-weight: 700; color: var(--green); margin-top: -3px; }
+.hits-box { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--green-soft); }
+.hits-n { margin: 10px 0 0; }
+.hits-box .btn + .btn { margin-top: 8px; }
+.hits-on { border-color: var(--green); color: var(--green); font-weight: 700; }
+.hits-msg { display: block; margin: 10px auto 0; }
+.an-tabs { margin-bottom: 12px; }
+.hits-row { cursor: pointer; }
+.hits-who td { font-size: 13px; line-height: 1.5; background: var(--green-soft); }
 
 /* ---------- race engine (race.js) ---------- */
 .offer.race-offer { margin-bottom: 12px; background: linear-gradient(135deg, #3fb98c, #8fdcb9); color: #06130e; box-shadow: 0 6px 20px rgba(63,185,140,.25); }
