@@ -279,22 +279,52 @@
   const PAGE_NAME = { events: "Events", event: "An event's details", about: "About us", home: "About us", groups: "Chats", grouplist: "Joined events", accounts: "Accounts chats", chat: "A chat",
     schedule: "Schedule", leaderboard: "Leaderboard", more: "More", services: "Services", counselling: "Counselling", messages: "Messages", notifications: "Phone notifications", account: "Sign in / my account",
     football: "Friday Football", funds: "Funds & accounts", eventaccounts: "Events accounts", weekly: "Weekly accounts", squarecheck: "Square check", supervisors: "Football Supervisors",
-    supervising: "Supervisor tools", footballadmin: "Football Accounts", guest: "Guest page", welcome: "Welcome & agreement", join: "How to join", ticket: "A ticket", play: "Football for non-members", race: "Race", admin: "Admin tools", visitors: "Visitor counter" };
+    supervising: "Supervisor tools", footballadmin: "Football Accounts", guest: "Guest page", welcome: "Welcome & agreement", join: "How to join", ticket: "A ticket", play: "Football for non-members", race: "Race", admin: "Admin tools", visitors: "Analytics" };
   Object.assign(PAGE_NAME, { schedule: "My Tickets", contact: "Contact us", people: "Guests and Members", adminaccounts: "Accounts", supervising: "Event Supervisors" });
   const SPANS = [["1", "Today"], ["7", "Past week"], ["30", "Past month"], ["365", "Past year"]];
   const flag = (cc) => (/^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "🌐");
   let countryName = (cc) => cc || "Unknown";
   try { const dn = new Intl.DisplayNames(["en-GB"], { type: "region" }); countryName = (cc) => (cc ? dn.of(cc) || cc : "Unknown"); } catch {}
+  // Analytics: two tabs, Visitors (the visitor counter) and Events hits (the "I'm in" votes).
+  const anTabs = (on) => `<h2 class="wwd-head" style="margin:0">Analytics</h2><div class="chips an-tabs">${[["7", "Visitors"], ["hits", "Events hits"]].map(([k, v]) => `<button data-an="${k}" class="${(k === "hits") === (on === "hits") ? "on" : ""}">${v}</button>`).join("")}</div>`;
+  const anWire = (el) => el.querySelectorAll("[data-an]").forEach((b) => (b.onclick = () => go("visitors:" + b.dataset.an)));
+  async function eventHits(el, alive) {
+    loading(el);
+    let rows;
+    try { rows = await q(sb.rpc("event_hits_admin")); }
+    catch (e) {
+      if (!alive()) return;
+      el.innerHTML = `<div class="events">${anTabs("hits")}<div class="card fb"><h2>Events hits</h2><p class="muted">Events hits isn't set up yet. Run <b>supabase/add-event-hits.sql</b> in Supabase (SQL Editor), then open this page again.</p><p class="muted" style="font-size:13px">${esc(e.message)}</p></div></div>`;
+      anWire(el); return;
+    }
+    if (!alive()) return;
+    const n = (x) => Number(x || 0).toLocaleString("en-GB");
+    const total = rows.reduce((t, r) => t + r.live, 0), wk = rows.reduce((t, r) => t + r.week, 0), mo = rows.reduce((t, r) => t + r.month, 0);
+    const when = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+    el.innerHTML = `<div class="events">${anTabs("hits")}<div class="card fb"><h2>Events hits</h2>
+      <p class="muted">How many members have tapped <b>I'm in</b> on each kind of event in "Tell us what you want us to do". One vote per person. Once an event of that kind has been run, its count starts again from zero.</p>
+      <div class="stats"><div><span>Past week</span><b>${n(wk)}</b></div><div><span>Past month</span><b>${n(mo)}</b></div><div><span>All waiting</span><b>${n(total)}</b></div></div>
+      ${rows.length ? `<div class="scroll"><table class="vc-t"><tr><th>Event</th><th class="amt">Past week</th><th class="amt">Past month</th><th class="amt">Since last run</th></tr>
+        ${rows.map((r, i) => `<tr class="hits-row" data-hrow="${i}"><td><b>${esc(r.title || r.kind_key)}</b><br><span class="muted" style="font-size:12px">${r.last_run ? `Last run ${when(r.last_run)}` : "Not run yet"}${r.live ? " · tap to see who" : ""}</span></td>
+          <td class="amt">${n(r.week)}</td><td class="amt">${n(r.month)}</td><td class="amt"><b>${n(r.live)}</b></td></tr>
+          <tr class="hits-who" data-hwho="${i}" hidden><td colspan="4">${r.voters.map((v) => `${esc(v.name)} <span class="muted">(${esc(short(new Date(v.at)))})</span>`).join(", ")}</td></tr>`).join("")}</table></div>`
+        : '<p class="muted">No events yet.</p>'}
+      <p class="muted" style="font-size:13px">"Since last run" is everyone who's said they're in and is still waiting. When you set a date for one of these, they each get a phone notification to book.</p>
+    </div></div>`;
+    anWire(el);
+    el.querySelectorAll("[data-hrow]").forEach((tr) => (tr.onclick = () => { const w = el.querySelector(`[data-hwho="${tr.dataset.hrow}"]`); if (w && rows[tr.dataset.hrow].live) w.hidden = !w.hidden; }));
+  }
   async function visitors(el, alive, arg = "7") {
     if (!isAdmin()) { el.innerHTML = '<div class="empty"><h2>Admin only</h2></div>'; return; }
+    if (arg === "hits") return eventHits(el, alive);
     const span = SPANS.some(([k]) => k === arg) ? arg : "7";
     loading(el);
     let st;
     try { st = await q(sb.rpc("visit_stats", { p_days: Number(span) })); }
     catch (e) {
       if (!alive()) return;
-      el.innerHTML = `<div class="events"><div class="card fb"><h2>Visitor counter</h2><p class="muted">The counter isn't set up yet. Run <b>supabase/add-visitor-counter.sql</b> in Supabase (SQL Editor), then open this page again.</p><p class="muted" style="font-size:13px">${esc(e.message)}</p></div></div>`;
-      return;
+      el.innerHTML = `<div class="events">${anTabs("7")}<div class="card fb"><h2>Visitors</h2><p class="muted">The counter isn't set up yet. Run <b>supabase/add-visitor-counter.sql</b> in Supabase (SQL Editor), then open this page again.</p><p class="muted" style="font-size:13px">${esc(e.message)}</p></div></div>`;
+      anWire(el); return;
     }
     // Event names and bookings for the events people looked at.
     const ids = st.events.map((e) => e.event_id).filter(Boolean);
@@ -340,7 +370,7 @@
     const maxC = Math.max(1, ...st.countries.map((c) => c.visitors));
     const maxU = Math.max(1, ...st.uk.map((u) => u.visitors));
     const ukTotal = sum(st.countries.filter((c) => c.country === "GB"), "visitors");
-    el.innerHTML = `<div class="events"><div class="card fb"><h2>Visitor counter</h2>
+    el.innerHTML = `<div class="events">${anTabs("7")}<div class="card fb"><h2>Visitors</h2>
       <p class="muted">Who's looking at the app. No names, IP addresses or other personal details are kept, only totals.</p>
       <div class="chips" id="vcSpan">${SPANS.map(([k, v]) => `<button data-span="${k}" class="${k === span ? "on" : ""}">${v}</button>`).join("")}</div>
       <div class="stats four"><div><span>Visitors</span><b>${n(tVisitors)}</b></div><div><span>Not signed in</span><b>${n(tGuests)}</b></div><div><span>Screens viewed</span><b>${n(tViews)}</b></div><div><span>Countries</span><b>${n(places)}</b></div></div>
@@ -360,6 +390,7 @@
         ${st.uk.slice(0, 40).map((u) => `<div class="vc-place"><span>${esc(u.city || "Somewhere in the UK")}${u.region && u.region !== u.city ? ` <span class="muted">· ${esc(u.region)}</span>` : ""}</span><b>${n(u.visitors)}</b>${meter(u.visitors, maxU)}</div>`).join("")}` : '<p class="muted">No UK visitors yet.</p>'}</div>
       <div id="vcWorld" hidden>${st.countries.length ? st.countries.map((c) => `<div class="vc-place"><span>${flag(c.country)} ${esc(countryName(c.country))}</span><b>${n(c.visitors)}</b>${meter(c.visitors, maxC)}</div>`).join("") : '<p class="muted">No visitors yet.</p>'}</div>
     </div></div>`;
+    anWire(el);
     el.querySelectorAll("[data-span]").forEach((b) => (b.onclick = () => { if (b.dataset.span !== span) visitors(el, alive, b.dataset.span); }));
     el.querySelectorAll("[data-where]").forEach((b) => (b.onclick = () => {
       el.querySelectorAll("[data-where]").forEach((o) => o.classList.toggle("on", o === b));
@@ -612,7 +643,8 @@
       });
     };
     el.querySelectorAll("[data-event]").forEach((b) => (b.onclick = () => detail(list.find((x) => x.id === b.dataset.event))));
-    el.querySelectorAll("[data-wwd]").forEach((b) => (b.onclick = () => typeSheet(wwdTypes[b.dataset.wwd], detail)));
+    el.querySelectorAll("[data-wwd]").forEach((b) => (b.onclick = () => typeSheet(wwdTypes[b.dataset.wwd], detail, el)));
+    if (wwdTypes.length >= 2) loadHits(el);
     // A shared link or QR code opens that event straight away.
     const linked = arg && list.find((x) => x.id === arg);
     if (linked) { history.replaceState(null, "", location.pathname + "#events"); lastHash = location.hash; linkOpen = linked.id; detail(linked); }
@@ -636,28 +668,63 @@
       const when = show.weekly ? `Every ${DAYS[parseDay(show.day).getDay()]}` : next ? `Next: ${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
         : past[0] ? `Last held ${MONTHS_LONG[parseDay(past[0].day).getMonth()]} ${parseDay(past[0].day).getFullYear()}` : "Coming soon";
       const title = show.kind === "football" ? "Friday Football" : show.title;
-      return { show, next, past, title, when, soon: !!(next || show.weekly), at: next ? eventStart(next) : past[0] ? -eventStart(past[0]) : 0 };
+      return { evs, show, next, past, title, when, soon: !!(next || show.weekly), at: next ? eventStart(next) : past[0] ? -eventStart(past[0]) : 0 };
     });
     if (wwdTypes.length < 2) return "";
     // Things coming up first (soonest first), then things we've done before (most recent first), then ones still to be dated.
     wwdTypes.sort((a, b) => b.soon - a.soon || (a.at === 0) - (b.at === 0) || a.at - b.at);
-    return `<section class="wwd"><div class="wwd-top"><h2>What we do</h2><span class="muted">${wwdTypes.length} kinds of event · swipe →</span></div>
+    return `<section class="wwd"><div class="wwd-top"><h2>Tell us what you want us to do</h2></div>
+      <p class="muted wwd-sub">Tap an event and say <b>I'm in</b>. The more people in, the sooner we put it on. Swipe for more →</p>
       <div class="wwd-row">${wwdTypes.map((t, i) => { const pic = picOf(t.show);
-        return `<button class="wwd-tile" data-wwd="${i}">${pic ? `<img src="${esc(pic)}" alt="">` : `<span class="wwd-ph">${esc(t.title.slice(0, 1))}</span>`}<b>${esc(t.title)}</b>${t.soon ? '<i class="wwd-dot" title="Coming up"></i>' : ""}</button>`; }).join("")}</div></section>`;
+        return `<button class="wwd-tile" data-wwd="${i}">${pic ? `<img src="${esc(pic)}" alt="">` : `<span class="wwd-ph">${esc(t.title.slice(0, 1))}</span>`}<b>${esc(t.title)}</b>${t.soon ? '<i class="wwd-dot" title="Coming up"></i>' : ""}<span class="wwd-hits" data-hits="${i}">${hitsTag(t)}</span></button>`; }).join("")}</div></section>`;
+  }
+  // "I'm in" votes (add-event-hits.sql): one per approved member per kind of event, counted again from zero
+  // once an event of that kind has been run. Weekly things (football, Quran) don't have it.
+  let hits = [];
+  const votable = (t) => t.show.kind === "event" && !t.show.weekly && !t.show.group_id;
+  const hitOf = (t) => (votable(t) && hits.find((h) => t.evs.some((e) => h.ids.includes(e.id)))) || { n: 0, mine: false, ids: [] };
+  const hitsTag = (t) => { const h = hitOf(t); return h.n ? `🙋 ${h.n}${h.mine ? " ✓" : ""}` : ""; };
+  async function loadHits(el) {
+    const r = await sb.rpc("event_hits_board").then((x) => x, () => ({ error: true }));
+    if (r.error) return;
+    hits = r.data || [];
+    el.querySelectorAll("[data-hits]").forEach((s) => { const t = wwdTypes[s.dataset.hits]; if (t) s.textContent = hitsTag(t); });
   }
   // Tapping a kind of event: what it's about, when it's next on, and when we last held it.
-  function typeSheet(t, openEvent) {
-    const pic = picOf(t.show), main = t.next || t.show;
+  function typeSheet(t, openEvent, root) {
+    const pic = picOf(t.show), main = t.next || t.show, h = hitOf(t), canVote = votable(t);
     const pastList = t.past.slice(0, 5).map((e) => short(parseDay(e.day))).join(" · ");
-    modal(`${pic ? `<img class="event-pic modal-pic" src="${esc(pic)}" alt="">` : ""}<h2>${esc(t.title)}</h2>
+    const book = t.next || t.show.weekly;
+    const vote = !canVote ? "" : `<div class="hits-box">
+        <p class="hits-n">${h.n ? `🙋 <b>${h.n} ${h.n === 1 ? "person is" : "people are"} in</b>${h.mine ? ", including you" : ""}` : "Nobody has said they're in yet. Be the first!"}</p>
+        ${!me ? `<button class="btn ${book ? "" : "solid "}block" data-go="account">Sign in to say you're in</button>`
+          : pending() ? "<p class=\"muted\">You can say you're in once your membership is approved.</p>"
+          : h.mine ? '<button class="btn block hits-on" id="tIn" data-in="0">✓ You\'re in · tap to take it back</button>'
+          : `<button class="btn ${book ? "" : "solid "}block" id="tIn" data-in="1">🙋 I'm in</button>`}
+        ${me && !pending() && !t.next ? '<button class="btn small hits-msg" id="tMsg">💬 Send Shafi a message too</button>' : ""}</div>`;
+    modal(`<button class="close" aria-label="Close">×</button>${pic ? `<img class="event-pic modal-pic" src="${esc(pic)}" alt="">` : ""}<h2>${esc(t.title)}</h2>
       <div class="pills"><span class="tag ${t.soon ? "gold" : ""}">${t.when}</span></div>
       <p style="line-height:1.5;white-space:pre-wrap;max-height:40vh;overflow:auto">${escLinks(t.show.details || "")}</p>
       ${pastList && !t.show.weekly ? `<p class="muted" style="font-size:14px">Held before: ${pastList}</p>` : ""}
-      <div class="form-actions">${t.next || t.show.weekly ? '<button class="btn solid block" id="tOpen">See the next one and book</button>' : '<button class="btn solid block" id="tApply">Apply</button><button class="btn block" data-close>Close</button>'}
-        ${canCopy(main) ? '<button class="btn block" id="tAgain">Run this again (new date)</button>' : ""}</div>`, (m) => {
+      ${book ? '<div class="form-actions"><button class="btn solid block" id="tOpen">See the next one and book</button></div>' : ""}
+      ${vote}
+      ${canCopy(main) ? '<div class="form-actions"><button class="btn block" id="tAgain">Run this again (new date)</button></div>' : ""}`, (m) => {
       if ($("#tOpen", m)) $("#tOpen", m).onclick = () => openEvent(main);
-      if ($("#tApply", m)) $("#tApply", m).onclick = () => supportSheet(t);
+      if ($("#tMsg", m)) $("#tMsg", m).onclick = () => supportSheet(t);
+      if ($("#tIn", m)) $("#tIn", m).onclick = async (e) => {
+        const on = e.target.dataset.in === "1";
+        e.target.disabled = true;
+        try {
+          const n = await q(sb.rpc("event_im_in", { p_event: t.show.id, p_in: on }));
+          const row = hits.find((x) => x === h) || (hits.push({ ids: t.evs.map((x) => x.id) }), hits[hits.length - 1]);
+          Object.assign(row, { n, mine: on });
+          if (root) root.querySelectorAll("[data-hits]").forEach((s) => { const w = wwdTypes[s.dataset.hits]; if (w) s.textContent = hitsTag(w); });
+          toast(on ? "You're in! We'll let you know when it's on." : "Taken back");
+          typeSheet(t, openEvent, root);
+        } catch (err) { e.target.disabled = false; fail(err); }
+      };
       if ($("#tAgain", m)) $("#tAgain", m).onclick = () => { closeModal(); go("admin:copy~" + main.id); };
+      m.querySelectorAll("[data-go]").forEach((x) => (x.onclick = () => { closeModal(); go(x.dataset.go); }));
       m.querySelectorAll("[data-close]").forEach((x) => (x.onclick = closeModal));
     });
   }
@@ -665,8 +732,7 @@
   function supportSheet(t) {
     const ev = t.show;
     modal(`<button class="close" aria-label="Close">×</button><h2>${esc(t.title)}</h2>
-      <p class="note">Applications aren't open yet. We'll announce it here when they are.</p>
-      <p style="line-height:1.5"><b>Want it sooner?</b> Send Shafi a message of support and ask him to put this on sooner rather than later.</p>
+      <p style="line-height:1.5"><b>Want it sooner?</b> Send Shafi a message and ask him to put this on sooner rather than later.</p>
       ${!me ? '<button class="btn solid block" data-go="account" data-close>Sign in to send your support</button>'
         : pending() ? '<p class="muted">You can send your support once your membership is approved.</p>'
         : `<label for="sMsg">Your message to Shafi</label><textarea id="sMsg" rows="3" maxlength="500">Please put ${esc(t.title)} on soon. I'd love to take part!</textarea>
