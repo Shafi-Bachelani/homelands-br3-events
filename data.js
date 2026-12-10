@@ -85,25 +85,6 @@ const APP_DATA = {
       "views": 23
     }
   ],
-  "sessions": [],
-  "services": [
-    {
-      "id": "chess",
-      "title": "Chess Tournament",
-      "place": "Beckenham",
-      "price": 30,
-      "emoji": "♟️",
-      "image": ""
-    },
-    {
-      "id": "debate",
-      "title": "Community Debate",
-      "place": "Beckenham",
-      "price": 25,
-      "emoji": "🎤",
-      "image": ""
-    }
-  ],
   "counselling": {
     "intro": "Confidential one-to-one support. Send a request and we'll get back to you to arrange a time.",
     "disclaimer": "This is not a professional counselling service, we are simply a listening ear."

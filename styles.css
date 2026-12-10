@@ -61,7 +61,7 @@ html, body { overflow: hidden; overscroll-behavior: none; }
   height: var(--bottom); padding-bottom: env(safe-area-inset-bottom);
   display: flex; background: var(--card); border-top: 1px solid var(--line);
 }
-#tabbar button { color: var(--muted); flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 700; }
+#tabbar button { color: var(--muted); flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 700; white-space: nowrap; min-width: 0; }
 #tabbar button.active { color: var(--green); }
 
 /* ---------- shared ---------- */
@@ -513,3 +513,7 @@ input.mini { width: 72px; }
 .scroll table.vc-t th, .scroll table.vc-t td:first-child { white-space: normal; }
 .scroll table.vc-t th { font-size: 13px; vertical-align: bottom; }
 .scroll table.vc-t th.amt { width: 64px; }
+.acct-tiles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 10px 0 14px; }
+.acct-tiles .btn { padding: 12px 6px; font-size: 14px; line-height: 1.2; white-space: normal; }
+.btn.block { white-space: normal; line-height: 1.25; }
+.attend .check { flex-wrap: wrap; row-gap: 6px; }
