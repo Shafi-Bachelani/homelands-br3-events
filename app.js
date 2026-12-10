@@ -746,7 +746,7 @@
     const d = parseDay(ev.day), past = eventEnd(ev) < new Date(), left = Math.max(0, ev.capacity - taken);
     const fb = ev.kind === "football";
     const pills = `<div class="pills"><span class="tag">${fb ? `${money(ev.price)} or kitty` : Number(ev.price) > 0 ? money(ev.price) : "Free"}</span>
-      <span class="tag">${guestGroups.includes(ev.group_id) ? "Open to everyone" : ACCESS_TAG[ev.access] || "Members only"}</span>
+      <span class="tag">${fb ? "Members first, non-members waiting list" : guestGroups.includes(ev.group_id) ? "Open to everyone" : ACCESS_TAG[ev.access] || "Members only"}</span>
       ${ev.weekly ? `<span class="tag gold">Every ${DAYS[d.getDay()]}</span>` : !past && !ev.link ? `<span class="tag ${left ? "" : "warn"}">${left ? `${left} of ${ev.capacity} places left` : "Full"}</span>` : ""}
       ${!past && !ev.group_id && !ev.link ? `<span class="tag gold">${taken} booked</span>` : ""}${past ? "" : supTag(ev)}</div>`;
     let action;
@@ -756,6 +756,7 @@
     else if (ev.group_id && !me) action = '<button class="go" data-go="account">Sign in to sign up</button>';
     else if (pending() && !fb) action = '<button class="off" style="color:var(--muted)" disabled>Bookable once approved</button>';
     else if (ev.group_id) action = joined.includes(ev.group_id) ? '<button class="go" data-go="groups">Signed up ✓ · Open chat</button>' : `<button class="go" data-join="${esc(ev.group_id)}">Sign up · Free</button>`;
+    else if (fb && !me) action = `<button class="go" data-go="play:${ev.id}">Not a member? Book here</button>`;
     else if (fb) action = `<button class="go" data-go="football">${mine ? "Booked ✓ · Open" : "Open football"}</button>`;
     else if (mine) action = `<button class="go" data-ticket="${mine.code}">${mine.status === "pending" ? "Applied · Waiting for approval" : mine.status === "declined" ? "Not approved" : mine.status === "waitlist" ? "On waitlist · Ticket" : "Booked ✓ · Ticket"}</button>`;
     else if (!me && ev.access === "members") action = '<button class="go" data-go="account">Members only · Sign in</button>';
@@ -777,17 +778,18 @@
   const accessOpts = (v) => Object.entries(ACCESS).map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("");
   const PRIVACY = "We keep your name, email and bookings only to run the association's events. For events open to the public, guests' details (name, age, gender and email) are kept only for the event and deleted 7 days after it. Ask the organiser and we'll delete your details sooner.";
   const DISCLAIMER = `This organisation is an unincorporated association of people with similar values. To see our values, see About us in the app and visit <a href="https://www.ourhomelands.co.uk/" target="_blank" rel="noopener">ourhomelands.co.uk</a>.`;
-  const eventLink = (ev) => `${location.origin}${location.pathname}#events:${ev.id}`;
+  // Football links open that game's booking page, where non-members can book too (members are sent to Football).
+  const eventLink = (ev) => ev.kind === "football" && ev.day ? playUrl(ev) : `${location.origin}${location.pathname}#events:${ev.id}`;
   // A printable poster with a QR code that opens the event in the app.
   function posterModal(ev) {
     modal(`<button class="close" aria-label="Close">×</button>
       <div class="poster" style="text-align:center">
         <h2 style="margin:0 0 6px">${esc(ev.title)}</h2>
-        <p class="muted" style="margin:0 0 14px">${ev.day ? fmtEvent(ev) : "Date to be confirmed"}${ev.location ? ` · ${esc(ev.location)}` : ""}<br>${Number(ev.price) > 0 ? money(ev.price) : "Free"} · ${ACCESS_TAG[ev.access] || "Members only"}</p>
+        <p class="muted" style="margin:0 0 14px">${ev.day ? fmtEvent(ev) : "Date to be confirmed"}${ev.location ? ` · ${esc(ev.location)}` : ""}<br>${Number(ev.price) > 0 ? money(ev.price) : "Free"} · ${ev.kind === "football" ? "Members, and non-members by waiting list" : ACCESS_TAG[ev.access] || "Members only"}</p>
         <div id="pq" style="display:inline-block;background:#fff;padding:12px;border-radius:12px"></div>
         <p style="font-size:18px;margin:12px 0 0"><b>Scan to book</b></p>
       </div>
-      ${ev.access === "open" ? "" : `<p class="note">This event is ${ev.access === "public" ? "for members and guests with an invite code" : "for members only"}, so people who scan it will need ${ev.access === "public" ? "an invite code" : "to be members"}. Choose "Open to everyone" in Organiser tools to let anyone book.</p>`}
+      ${ev.access === "open" || ev.kind === "football" ? "" : `<p class="note">This event is ${ev.access === "public" ? "for members and guests with an invite code" : "for members only"}, so people who scan it will need ${ev.access === "public" ? "an invite code" : "to be members"}. Choose "Open to everyone" in Organiser tools to let anyone book.</p>`}
       <div class="form-actions"><button class="btn solid block" id="pDl">Save QR code image</button><button class="btn block" id="pSh">Share the link</button></div>`, (m) => {
       qr($("#pq", m), eventLink(ev), 240);
       $("#pDl", m).onclick = () => {
