@@ -1925,7 +1925,7 @@
     + bs.filter((b) => b.topup_method === m && b.status === "booked").reduce((t, b) => t + Number(b.topup || 0), 0)).toFixed(2);
   // Payments for a game, person by person: card (with Square's fee), credit, cash and transfer, summed at the bottom,
   // then less the pitch hire and the credit movement, and what should have come in.
-  function paymentsBreakdown(target, bookings, cancelled, full, METHODS, pitchDefault, fs = {}, kittyMembers = null) {
+  function paymentsBreakdown(target, bookings, cancelled, full, METHODS, pitchDefault, fs = {}, kittyMembers = null, moved = []) {
     const r2 = (n) => Math.round(n * 100) / 100;
     const by = (b, m) => (b.paid && b.method === m ? cashPart(b) : 0) + (b.topup_method === m ? Number(b.topup || 0) : 0);
     // Credit column: credit used by people who count is a plus; money that goes on someone's account as credit
@@ -1950,7 +1950,9 @@
     const c = (v) => `<td class="amt">${v ? (v < 0 ? `(${Math.abs(v).toFixed(2)})` : Number(v).toFixed(2)) : "–"}</td>`; // £ is in the heading; minus in brackets
     const who = (b) => `${esc(b.display_name)}${b.intro_clash ? `<div class="tag warn" style="white-space:normal;height:auto;padding:4px 10px">${esc(b.intro_clash)}</div>` : ""}<div class="muted" style="font-size:12px">${b.charge === "kitty" ? "Kitty £15" : `Pay & play ${money(b.amount)}`}${b.removed ? "" : b.checked_in ? "" : b.charge === "payg" && b.paid && b.method !== "owes" ? "" : " · not here"}</div>${b.removed || (!b.checked_in && b.charge === "payg" && b.paid && b.method !== "owes") ? `<span class="tag warn">No show${b.removed ? ", removed" : ""}</span>` : ""}
       ${b.removed ? "" : full && b.method !== "credit" ? `<select data-meth="${b.id}" ${target.accounts_posted ? "disabled" : ""} style="padding:4px;margin-top:4px;font-size:13px"><option value="">Not paid</option>${Object.entries(METHODS).map(([k, v]) => `<option value="${k}" ${b.method === k ? "selected" : ""}>${v}</option>`).join("")}</select>`
-        : !b.paid && b.method !== "credit" ? '<span class="tag warn">Unpaid</span>' : ""}`;
+        : !b.paid && b.method !== "credit" ? '<span class="tag warn">Unpaid</span>' : ""}
+      ${!b.removed && isAdmin() && !target.accounts_posted && b.user_id && ["payg", "kitty"].includes(b.charge) ? `<select data-charge="${b.id}" title="Pay and play or the kitty" style="padding:4px;margin-top:4px;font-size:13px"><option value="payg" ${b.charge === "payg" ? "selected" : ""}>Pay & play</option><option value="kitty" ${b.charge === "kitty" ? "selected" : ""}>Kitty £15</option></select>` : ""}
+      ${!b.removed && isAdmin() && Number(b.topup) > 0 && b.topup_method !== "card" ? `<div class="muted" style="font-size:12px;margin-top:4px">Top-up ${money(b.topup)}</div><select data-topm="${b.id}" ${target.accounts_posted ? "disabled" : ""} style="padding:4px;font-size:13px">${[["owes", "Owes"], ["cash", "Cash"], ["transfer", "Transfer"], ...(b.topup_method === "link" ? [["link", "QR not paid yet"]] : [])].map(([k, v]) => `<option value="${k}" ${b.topup_method === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}`;
     // Expected and actual, line by line: what the players who came should have paid, then what came in.
     const payg = here.filter((b) => b.charge === "payg");
     const full6 = (b) => Number(b.amount) + Number(b.intro_cover || 0); // the price before any new member offer
@@ -1959,7 +1961,10 @@
     const joiners = bookings.filter((b) => b.charge === "kitty");
     const kittyBooked = bookings.filter((b) => b.charge === "covered").length;
     const offer = r2(payg.reduce((t, b) => t + Number(b.intro_cover || 0), 0));
-    const exp = r2(joiners.length * 15 + paygSum);
+    const owesNow = bookings.filter((b) => b.charge !== "covered" && counts(b) && (b.method === "owes" || (!b.paid && b.method !== "credit")));
+    const owesTop = bookings.filter((b) => b.topup_method === "owes" && Number(b.topup) > 0);
+    const owesAmt = r2(owesNow.reduce((t, b) => t + cashPart(b), 0) + owesTop.reduce((t, b) => t + Number(b.topup), 0));
+    const exp = r2(joiners.length * 15 + paygSum - owesAmt);
     const netCredit = r2(used - added);
     const fromPlayers = r2(T.card + netCredit + T.cash + T.transfer);
     const got = r2(fromPlayers + offer);
@@ -1967,7 +1972,12 @@
     const line = (a, b, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}><td>${a}</td><td class="amt">${b}</td></tr>`;
     const hire = Number(pitchDefault) || 0;
     const res = r2(got - hire - T.fee);
-    const kitBefore = r2(Number(fs.kitty || 0)), evBefore = r2(Number(fs.events || 0));
+    // Before = as at the last posted accounts; money moved between the funds since then is listed under it.
+    const mvNet = pendingNet(moved), kitNow = r2(Number(fs.kitty || 0)), evNow = r2(Number(fs.events || 0));
+    const kitBefore = r2(kitNow - mvNet.kitty), evBefore = r2(evNow - mvNet.events);
+    const moves = (fund) => moved.filter((x) => x.from_fund === fund || x.to_fund === fund).map((x) => line(
+      `${x.to_fund === fund ? "Moved in from" : "Moved out to"} the ${(x.to_fund === fund ? MOVE_FUND[x.from_fund] : MOVE_FUND[x.to_fund]).toLowerCase()}, ${short(parseDay(x.on_date))}: ${esc(x.reason)}`,
+      x.to_fund === fund ? money(x.amount) : `(${money(x.amount)})`)).join("");
     const crPrior = r2(Number(fs.credits_posted ?? fs.credits ?? 0)), crAfter = r2(crPrior - used + added), crNow = r2(Number(fs.credits ?? crAfter));
     const summary = `<h4>Expected and actual for this game</h4>
       <div class="scroll"><table class="wrap"><tbody>
@@ -1975,6 +1985,7 @@
         ${line("Kitty players who came", `${kittyHere} out of ${kittyMembers ?? kittyBooked}`)}
         ${line(`Joined the kitty: ${joiners.length} × £15`, money(joiners.length * 15))}
         ${line(`Paid and played: ${payg.length}${same ? ` × ${money(full6(payg[0]))}` : ""}`, money(paygSum))}
+        ${owesAmt ? line(`Less not paid yet (owes): ${[...new Set([...owesNow, ...owesTop].map((b) => esc(b.display_name)))].join(", ")}`, `(${money(owesAmt)})`) : ""}
         ${line("<b>Total expected</b>", `<b>${money(exp)}</b>`)}
       </tbody></table></div>
       <h4>Received</h4>
@@ -1996,10 +2007,12 @@
       </tbody>${target.accounts_posted ? "" : `<tbody>
         ${head("UPDATED KITTY FUND")}
         ${line("Before", money(kitBefore))}
-        ${line("After", `<b id="pbKit" data-before="${kitBefore}" data-got="${got}" data-fee="${T.fee}">${money(r2(kitBefore + res))}</b>`)}
+        ${moves("kitty")}
+        ${line("After", `<b id="pbKit" data-before="${kitNow}" data-got="${got}" data-fee="${T.fee}">${money(r2(kitNow + res))}</b>`)}
         ${head("UPDATED EVENTS FUND")}
         ${line("Before", money(evBefore))}
-        ${line("After", `<b>${money(r2(evBefore - offer))}</b>`)}
+        ${moves("events")}
+        ${line("After", `<b>${money(r2(evNow - offer))}</b>`)}
         ${head("UPDATED CREDITS HELD")}
         ${line("Before", money(crPrior))}
         ${line("After", `<b>${money(crAfter)}</b>`)}
@@ -2049,6 +2062,7 @@
     const debts = full ? await q(sb.from("debts").select("*, profiles(name)").eq("cleared", false).order("on_date")) : [];
     // How many are in the current kitty, for "9 out of 11 kitty players attended".
     const kittyMembers = full && !night ? (await sb.from("profiles").select("id", { count: "exact", head: true }).eq("kitty_session", fs.session_no)).count : null;
+    const movedNow = full && !night && target && !target.accounts_posted ? (await transfersOf()).filter((x) => !x.accounts_post_id).reverse() : [];
     // cancelled before Friday 6pm: their money is in this game's takings but now belongs to the credits fund
     const cancelled = target ? (await q(sb.from("bookings").select("*").eq("event_id", target.id).eq("status", "cancelled")))
       .filter((b) => b.status === "cancelled" && b.charge === "payg" && b.paid && ["card", "transfer", "cash"].includes(b.method)) : [];
@@ -2081,16 +2095,19 @@
         <div><label>Paying</label><select id="wiType"><option value="payg">Pay and play ${money(Math.max(Number(current.price), 6))}</option><option value="topup">Top up to the kitty £9 (already on the list)</option><option value="kitty">Join the kitty £15</option></select></div>
         <div><label>Member</label><select id="wiUser"></select></div>
         <div><label>Name</label><input id="wiName" placeholder="Their name"></div>
-        <div><label id="wiPrice">Pays ${money(Math.max(Number(current.price), 6))} by</label><select id="wiMeth"><option value="link">Card: show a QR to pay on their phone</option><option value="cash">Cash</option></select></div>
+        <div><label id="wiPrice">Pays ${money(Math.max(Number(current.price), 6))} by</label><select id="wiMeth"><option value="link">Card: show a QR to pay on their phone</option><option value="cash">Cash</option>${isAdmin() ? '<option value="owes">Pays later (admin\'s say-so)</option>' : ""}</select></div>
       </div>
       <p class="muted">Payment is needed on the night: a QR to pay by card on their own phone, or cash. With the QR, they show as paid here once Square confirms it. A kitty top-up can be paid the same way.</p>
       <label class="check"><input type="checkbox" id="wiRisk"> They've confirmed they play at their own risk</label>
       <div class="form-actions"><button class="btn solid block" id="wiAdd">Add and mark as here</button></div>`}` : ""}
     </div>` : `<div class="card fb"><h2>Football Accounts</h2>
       ${target ? "" : '<p class="muted">No game to show yet.</p>'}
-      ${target ? paymentsBreakdown(target, bookings, cancelled, full, METHODS, pitchDefault, fs, kittyMembers) : ""}
+      ${target ? paymentsBreakdown(target, bookings, cancelled, full, METHODS, pitchDefault, fs, kittyMembers, movedNow) : ""}
       ${full && target ? `      ${!target.accounts_posted && eventStart(target) <= new Date() ? `
-        ${debts.length ? `<h3>Owed from earlier games</h3>${debts.map((d) => `<label class="check"><input type="checkbox" data-clear="${d.id}"> ${esc(d.profiles?.name || "Member")} owes ${money(d.amount)} (${esc(d.reason)})</label>`).join("")}` : ""}
+        ${debts.length ? `<h3>Owed from earlier games</h3>
+        <p class="muted">Paid now: the money is in what you received for this game. Write off: no money, it's just no longer owed. ${debts.some((d) => d.fund === "kitty") ? "Kitty money paid now goes to the kitty; other owed money goes to the events fund." : "Owed money paid now goes to the events fund."}</p>
+        ${debts.map((d) => `<div class="debt-row" style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0"><span>${esc(d.profiles?.name || "Member")} owes ${money(d.amount)} (${esc(d.reason)})</span>
+          <select data-debt="${d.id}" style="padding:4px;font-size:13px;flex:none"><option value="">Still owes</option><option value="paid">Paid now</option>${"fund" in d ? '<option value="waive">Write off</option>' : ""}</select></div>`).join("")}` : ""}
         <div class="grid2">
           <div><label>Game format</label><input id="fmt" value="3 team sudden death games"></div>
           <div><label>Turnout</label><input id="turnout" type="number" min="0" value="${bookings.filter((b) => b.checked_in).length}"></div>
@@ -2139,11 +2156,13 @@
         from.setDate(from.getDate() - 6); to.setDate(to.getDate() + 1);
         const [subs, famRows, fsNow] = await Promise.all([
           q(sb.from("square_payments").select("gross,fee,refunded").eq("kind", "subscription").eq("status", "COMPLETED").gte("paid_at", from.toISOString()).lt("paid_at", to.toISOString())),
-          q(sb.from("ledger").select("amount").eq("fund", "family").gte("on_date", isoDay(from))),
+          q(sb.from("ledger").select("amount,on_date").eq("fund", "family").gte("on_date", isoDay(from))),
           q(sb.from("fund_state").select("family").single()),
         ]);
         const r2 = (n) => Math.round(n * 100) / 100;
-        const after = r2(Number(fsNow.family || 0)), before = r2(after - famRows.reduce((t, l) => t + Number(l.amount), 0));
+        // The fund as it stood at the end of the game's week, not today: later weeks' money belongs to later accounts.
+        const before = r2(Number(fsNow.family || 0) - famRows.reduce((t, l) => t + Number(l.amount), 0));
+        const after = r2(before + famRows.filter((l) => l.on_date <= isoDay(d)).reduce((t, l) => t + Number(l.amount), 0));
         const net = r2(subs.reduce((t, x) => t + Number(x.gross) - Number(x.fee) - Number(x.refunded || 0), 0)), other = r2(after - before - net);
         const row = (a, b) => `<tr><td>${a}</td><td class="amt">${b}</td></tr>`;
         famBox.innerHTML = `${row("Before", money(before))}
@@ -2196,7 +2215,7 @@
           const b = (await q(sb.rpc("add_walkin", { p_event: current.id, p_user: wu.value || null, p_name: wt.value === "payg" ? $("#wiName", box).value.trim() || null : null, p_method: $("#wiMeth", box).value, p_choice: wt.value })));
           const row = Array.isArray(b) ? b[0] : b;
           if (row && row.id) await q(sb.rpc("set_risk", { p_id: row.id }));
-          toast(row && row.charge === "covered" ? `${row.display_name} added (in the kitty, no charge)` : wt.value === "topup" ? (row.topup_method === "link" ? `${row.display_name} is in the kitty. Show them the QR to pay` : `${row.display_name} topped up and in the kitty ✓`) : "Added and marked as here"); await refresh();
+          toast(row && row.charge === "covered" ? `${row.display_name} added (in the kitty, no charge)` : $("#wiMeth", box).value === "owes" ? `${row.display_name} added. They pay later; it shows as owed in the accounts` : wt.value === "topup" ? (row.topup_method === "link" ? `${row.display_name} is in the kitty. Show them the QR to pay` : `${row.display_name} topped up and in the kitty ✓`) : "Added and marked as here"); await refresh();
           if (row && (row.pitch_link && !row.paid || row.topup_method === "link")) guestLinkModal(current, row);
         } catch (e) { $("#wiAdd", box).disabled = false; fail(e); }
       };
@@ -2208,6 +2227,14 @@
     }));
     box.querySelectorAll("[data-here]").forEach((c) => (c.onchange = async () => {
       try { await q(sb.rpc("set_here", { p_id: c.dataset.here, p_on: c.checked })); toast(c.checked ? "Marked as here" : "Unmarked"); refresh(); } catch (e) { c.checked = !c.checked; fail(e); }
+    }));
+    box.querySelectorAll("[data-charge]").forEach((s) => (s.onchange = async () => {
+      try { await q(sb.rpc("set_booking_charge", { p_id: s.dataset.charge, p_charge: s.value }));
+        toast(s.value === "kitty" ? "In the kitty now. Set how they paid, or Owes to pay later" : "Back to pay and play"); refresh(); }
+      catch (e) { s.value = s.value === "kitty" ? "payg" : "kitty"; fail(e); }
+    }));
+    box.querySelectorAll("[data-topm]").forEach((s) => (s.onchange = async () => {
+      try { await q(sb.rpc("set_topup_method", { p_id: s.dataset.topm, p_method: s.value })); toast("Saved"); refresh(); } catch (e) { fail(e); }
     }));
     box.querySelectorAll("[data-meth]").forEach((s) => (s.onchange = async () => {
       try { await q(sb.from("bookings").update({ method: s.value || null, paid: !!s.value && s.value !== "owes" }).eq("id", s.dataset.meth)); toast("Saved"); refresh(); } catch (e) { fail(e); }
@@ -2224,7 +2251,8 @@
     dr.onclick = async () => {
       // Money moved between funds since the last accounts: the funds before it, then the moves.
       const moved = (await transfersOf()).filter((x) => !x.accounts_post_id).reverse(), mv = pendingNet(moved);
-      const cleared = [...box.querySelectorAll("[data-clear]:checked")].map((c) => debts.find((d) => d.id === c.dataset.clear));
+      const debtPick = (v) => [...box.querySelectorAll("[data-debt]")].filter((c) => c.value === v).map((c) => debts.find((d) => d.id === c.dataset.debt));
+      const cleared = debtPick("paid"), waived = debtPick("waive");
       const all = bookings, here = all.filter((b) => b.checked_in);
       if (!here.length) return toast(`Tick who turned up under "Who's turned up" first`);
       const turnout = Number($("#turnout", box).value) || here.length;
@@ -2243,6 +2271,7 @@
       const sumCash = (xs) => xs.reduce((t, b) => t + cashPart(b), 0), sumCredit = (xs) => xs.reduce((t, b) => t + creditPart(b), 0);
       const toCredits = sumCash(noShowCash) + sumCash(cancelled);
       const clearedAmt = cleared.reduce((t, d) => t + Number(d.amount), 0);
+      const clearedKitty = cleared.filter((d) => d.fund === "kitty").reduce((t, d) => t + Number(d.amount), 0), clearedEv = clearedAmt - clearedKitty;
       const rSq = Number($("#rSquare", box).value) || 0, rTr = Number($("#rTransfer", box).value) || 0, rCa = Number($("#rCash", box).value) || 0;
       const received = rSq + rTr + rCa, rCr = sumCredit(viaCredit), receivedAll = received + rCr;
       const hire = Number($("#hire", box).value) || 0, fees = Number($("#fees", box).value) || 0;
@@ -2253,11 +2282,11 @@
       // New members' £1 first games: the events fund pays the rest into the kitty.
       const introHere = pg.filter((b) => Number(b.intro_cover) > 0), introAmt = sum(introHere), introCover = introHere.reduce((t, b) => t + Number(b.intro_cover), 0);
       const expGross = kp.length * 15 + Math.max(payers - friendsHere.length - introHere.length, 0) * TP + fAmt + introAmt;
-      const expIn = expGross + clearedAmt + toCredits - sumCash(owing);
+      const expIn = expGross + clearedAmt + toCredits - sumCash(owing) - all.filter((b) => b.topup_method === "owes").reduce((t, b) => t + Number(b.topup || 0), 0);
       const diff = Math.round((receivedAll - expIn) * 100) / 100;
       // Same split as post_accounts: cleared debts go to events, unused money to credits, the rest to the kitty.
-      const income = received + rCr - toCredits - clearedAmt;
-      const net = income - hire - fees, newKitty = Number(fs.kitty) + net + introCover, newEv = Number(fs.events) + clearedAmt - introCover;
+      const income = received + rCr - toCredits - clearedEv;
+      const net = income - hire - fees, newKitty = Number(fs.kitty) + net + introCover, newEv = Number(fs.events) + clearedEv - introCover;
       // Credits: held at the last accounts + added - used (+ no-shows credited now) must equal members' accounts.
       const oldCr = Number(fs.credits_posted ?? fs.credits ?? 0);
       const crIn = creditMoves.filter((m) => Number(m.amount) > 0), crOut = creditMoves.filter((m) => Number(m.amount) < 0);
@@ -2272,7 +2301,8 @@
       const names = (xs, f = (b) => b.display_name) => xs.map(f).join(", ");
       const paygFull = r2(Math.max(payers - friendsHere.length - introHere.length, 0) * TP + fAmt + introAmt + introCover);
       const sameFriends = !friendsHere.length || fAmt === friendsHere.length * TP;
-      const owingAmt = r2(sumCash(owing));
+      const owedTopups = all.filter((b) => b.topup_method === "owes" && Number(b.topup) > 0);
+      const owingAmt = r2(sumCash(owing) + owedTopups.reduce((t, b) => t + Number(b.topup), 0));
       const expFootball = r2(expGross + clearedAmt - owingAmt);
       const crHeld = r2(toCredits - rCr); // put into credit less credit used, from this game
       // BR3 Family Events: the week's subscriptions (Saturday to the game's Friday), with the fund before and after.
@@ -2283,10 +2313,12 @@
         const wkEnd = new Date(d); wkEnd.setDate(wkEnd.getDate() + 1);
         const [subs, famRows, fsNow] = await Promise.all([
           q(sb.from("square_payments").select("gross,fee,refunded,label,status").eq("kind", "subscription").eq("status", "COMPLETED").gte("paid_at", wkStart.toISOString()).lt("paid_at", wkEnd.toISOString())),
-          q(sb.from("ledger").select("amount").eq("fund", "family").gte("on_date", isoDay(wkStart))),
+          q(sb.from("ledger").select("amount,on_date").eq("fund", "family").gte("on_date", isoDay(wkStart))),
           q(sb.from("fund_state").select("family").single()),
         ]);
-        const famNow = r2(fsNow.family || 0), famPrior = r2(famNow - famRows.reduce((s2, l) => s2 + Number(l.amount), 0));
+        // Before and after as they stood for the game's week, even when the accounts are drafted weeks later.
+        const famPrior = r2(Number(fsNow.family || 0) - famRows.reduce((s2, l) => s2 + Number(l.amount), 0));
+        const famNow = r2(famPrior + famRows.filter((l) => l.on_date <= isoDay(d)).reduce((s2, l) => s2 + Number(l.amount), 0));
         // Individual, Concessionary and Family are always listed, even with none that week.
         const plan = (l) => { const n = String(l || "").toLowerCase(); return n.includes("famil") ? "Family" : n.includes("conces") ? "Concessionary" : "Individual"; };
         const byPlan = new Map(["Individual", "Concessionary", "Family"].map((k) => [k, { n: 0, gross: 0, fee: 0, net: 0 }]));
@@ -2313,31 +2345,35 @@
         `Joined the kitty: ${kp.length} × £15 = ${money(kp.length * 15)}`,
         `Paid and played: ${payers}${sameFriends ? ` × ${money(TP)}` : ""} = ${money(paygFull)}${sameFriends ? "" : ` (includes ${friendsHere.length} friend${friendsHere.length === 1 ? "" : "s"} ${money(fAmt)})`}`);
       if (cleared.length) t.push(`Owed money cleared ${money(clearedAmt)}: ${names(cleared, (x) => x.profiles?.name || "Member")}`);
-      if (owing.length) t.push(`Less not paid yet (${money(owingAmt)}): ${names(owing)}`);
+      if (waived.length) t.push(`Written off (no money): ${names(waived, (x) => `${x.profiles?.name || "Member"} ${money(x.amount)} ${x.reason}`)}`);
+      if (owing.length || owedTopups.length) t.push(`Less not paid yet (${money(owingAmt)}): ${names([...owing, ...owedTopups.filter((b) => !owing.includes(b))])}`);
       t.push(`Total expected ${money(expAll)}`, "", "Received", `Card via Square ${money(rSq)}`);
       if (crHeld) t.push(crHeld < 0 ? `Credits (used ${money(rCr)} - kept as credit ${money(toCredits)}) ${money(-crHeld)}` : `Credits (used ${money(rCr)} - kept as credit ${money(toCredits)}) (${money(crHeld)})`);
       t.push(`Cash ${money(rCa)}`, `Transfers ${money(rTr)}`);
       if (introCover) t.push(`From the events fund (new member offer: ${names(introHere)}) ${money(introCover)}`);
       t.push(`Total received ${money(gotAll)}`, diff === 0 ? "Balanced ✓" : `Not balanced: ${money(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than expected`);
-      t.push(L, "Prior funds", `Kitty fund ${money(fs.kitty)}`, `Events fund ${money(fs.events)}`, `Credits held ${money(oldCr)}`);
+      // Prior funds as the last accounts left them; money moved between funds since then is listed below.
+      t.push(L, "Prior funds", `Kitty fund ${money(r2(Number(fs.kitty) - mv.kitty))}`, `Events fund ${money(r2(Number(fs.events) - mv.events))}`, `Credits held ${money(oldCr)}`);
       if (famP != null) t.push(`Family Events ${money(famP)}`);
       t.push("", `TOTAL ALL FUNDS ${money(allPrior)}`);
       if (prevRec) t.push(where(prevRec.square_actual, prevRec.starling));
-      if (moved.length) t.push(...moved.map((x) => `(includes ${transferLine(x)})`));
+      if (moved.length) t.push("", "Moved between funds since the last accounts", ...moved.map(transferLine));
       t.push(L, `These ${kittyHere.length}${kittyMembers != null ? ` out of ${kittyMembers}` : ""} kitty contributors came`, ...kittyHere.map((b) => b.display_name));
       if (kp.length) t.push("", `${kp.length} joined the kitty this game: ${kp.length} × £15 = ${money(kp.length * 15)}`,
         ...kp.map((b) => b.display_name + (Number(b.topup) > 0 ? ` (topped up ${money(b.topup)} from pay and play)` : "")));
-      const res = r2(gotAll - clearedAmt - hire - fees);
+      const res = r2(gotAll - clearedEv - hire - fees);
       t.push(L, "Costs", `Rental ${money(hire)}`, `Card ${money(fees)}`, "");
-      if (clearedAmt) t.push(`${money(clearedAmt)} owed money cleared goes to the events fund`);
+      if (clearedKitty) t.push(`${money(clearedKitty)} kitty money owed, now paid, goes to the kitty`);
+      if (clearedEv) t.push(`${money(clearedEv)} owed money cleared goes to the events fund`);
       t.push(res < 0 ? `Costs over receipts -(${money(-res)})` : `Receipts over costs ${money(res)}`);
       t.push("—————————", "Updated funds", `Kitty fund ${money(newKitty)}`, `Events fund ${money(newEv)}`, `Credits held ${money(newCr)}`);
       if (famA != null) t.push(`Family Events ${money(famA)}`);
       t.push("", `TOTAL ALL FUNDS ${money(allAfter)}`);
       if (fs.square_balance != null) t.push(where(Number(fs.square_balance), fs.starling_balance_at ? Number(fs.starling_balance) : null).replace("=", "are"));
       if (newCr !== onAccounts) t.push(`Check before posting: members' accounts hold ${money(onAccounts)} in credit, ${money(Math.abs(newCr - onAccounts))} ${onAccounts > newCr ? "more" : "less"} than this.`);
-      const owes = [...debts.filter((x) => !cleared.includes(x)).map((x) => `${x.profiles?.name || "Member"} ${money(x.amount)} ${esc(x.reason)}`),
-        ...owing.filter((b) => cashPart(b) > 0).map((b) => `${b.display_name} ${money(cashPart(b))} ${short(d)}`)];
+      const owes = [...debts.filter((x) => !cleared.includes(x) && !waived.includes(x)).map((x) => `${x.profiles?.name || "Member"} ${money(x.amount)} ${esc(x.reason)}`),
+        ...owing.filter((b) => cashPart(b) > 0).map((b) => `${b.display_name} ${money(cashPart(b))} ${short(d)}`),
+        ...owedTopups.map((b) => `${b.display_name} ${money(b.topup)} ${short(d)} (kitty top-up)`)];
       t.push(L, "These OWE", ...(owes.length ? owes : ["All clear"]));
       if (newKitty < 150 || g >= 5) t.push(L, `Kitty restarts: ${newKitty < 150 ? "fund is below £150" : "5 games played"}. Anything over £100 moves to the events fund and the next game starts a new kitty.`);
       if (fam) {
@@ -2357,7 +2393,8 @@
         try {
           $("#post", box).disabled = true;
           await q(sb.rpc("post_accounts", { p_event: target.id, p_body: $("#acc", box).value, p_hire: hire, p_fees: fees, p_methods: methods,
-            p_cleared: cleared.map((x) => x.id), p_received: received, p_images: [photos[0], photos[1]].filter(Boolean) }));
+            p_cleared: cleared.map((x) => x.id), p_received: received, p_images: [photos[0], photos[1]].filter(Boolean),
+            ...(waived.length ? { p_waived: waived.map((x) => x.id) } : {}) }));
           toast("Accounts posted to the Friday Football Accounts chat"); refresh();
         } catch (e) { $("#post", box).disabled = false; fail(e); }
       };
