@@ -3,8 +3,12 @@
 --   * Each game has its own link (#play:<game>). Anyone can ask to play
 --     with just a name, a 16-or-over tick and the own-risk tick. No email,
 --     no phone number, no account.
---   * The admin approves or disallows each one (phone alert as for guests).
---     Approved: they show on the roster BELOW every member, "not guaranteed".
+--   * Their booking waits in a waiting area (not on the roster). They're told
+--     to check back at 6pm on match day. The admin ticks who gets a spot
+--     (usually once the second pitch is confirmed), then publishes the
+--     updated roster: only then do they show, below every member.
+--   * Admin alerts when paid bookings reach the second pitch target (25 in
+--     kitty weeks 1, 2, 4; 20 in weeks 3, 5) and if they drop back below.
 --     They can't pay in advance: £6 at the pitch only. Ticking them in at the
 --     pitch makes them a normal pay-and-play place, so they can pay by the
 --     organisers' QR, and can win (not cast) award votes.
@@ -22,6 +26,7 @@ alter table public.bookings add constraint bookings_status_check
   check (status in ('booked', 'waitlist', 'cancelled', 'pending', 'declined', 'nm_wait', 'standby'));
 alter table public.bookings add column if not exists nonmember boolean not null default false;
 alter table public.bookings add column if not exists paid_at timestamptz;
+alter table public.bookings add column if not exists nm_pick boolean not null default false; -- ticked by the admin, not yet published
 
 -- When a place was paid, for the roster's "listed in order of payment".
 update public.bookings b set paid_at = coalesce(
@@ -96,17 +101,80 @@ end $$;
 revoke execute on function public.nm_cancel(text, text) from public;
 grant execute on function public.nm_cancel(text, text) to anon, authenticated;
 
--- Admin: approve (onto the roster) or disallow.
-create or replace function public.nm_decide(p_id uuid, p_ok boolean) returns void
+-- Admin, step 1: tick (or untick) people in the waiting area. Nothing changes on the roster yet.
+drop function if exists public.nm_decide(uuid, boolean);
+drop function if exists public.nm_decide(uuid, text);
+create or replace function public.nm_pick(p_id uuid, p_on boolean) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_admin() then raise exception 'Only the admin can approve non-member bookings.'; end if;
-  update bookings set status = case when p_ok then 'standby' else 'declined' end
-   where id = p_id and nonmember and status in ('nm_wait', 'standby', 'declined');
-  if not found then raise exception 'That booking is no longer waiting.'; end if;
+  if not is_admin() then raise exception 'Only the admin can allocate spots to non-members.'; end if;
+  update bookings set nm_pick = coalesce(p_on, false) where id = p_id and nonmember and status = 'nm_wait';
+  if not found then raise exception 'That booking has changed. Refresh the page.'; end if;
 end $$;
-revoke execute on function public.nm_decide(uuid, boolean) from public, anon;
-grant execute on function public.nm_decide(uuid, boolean) to authenticated;
+revoke execute on function public.nm_pick(uuid, boolean) from public, anon;
+grant execute on function public.nm_pick(uuid, boolean) to authenticated;
+
+-- Admin, step 2: publish the updated roster. Everyone ticked moves from the waiting area onto the roster.
+create or replace function public.nm_publish(p_event uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not is_admin() then raise exception 'Only the admin can publish the roster.'; end if;
+  update bookings set status = 'standby', nm_pick = false where event_id = p_event and nonmember and status = 'nm_wait' and nm_pick;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke execute on function public.nm_publish(uuid) from public, anon;
+grant execute on function public.nm_publish(uuid) to authenticated;
+
+-- Admin: take someone off the roster again, back to the waiting area.
+create or replace function public.nm_unpublish(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Only the admin can change the roster.'; end if;
+  update bookings set status = 'nm_wait', nm_pick = false where id = p_id and nonmember and status = 'standby' and not checked_in;
+  if not found then raise exception 'That booking has changed. Refresh the page.'; end if;
+end $$;
+revoke execute on function public.nm_unpublish(uuid) from public, anon;
+grant execute on function public.nm_unpublish(uuid) to authenticated;
+
+-- Second pitch milestone alerts to the admin: when paid bookings for the next game reach the target
+-- (25 in kitty weeks 1, 2 and 4; 20 in weeks 3 and 5), and again if they drop back below it.
+create table if not exists public.pitch_alerts (event_id uuid primary key references public.events(id) on delete cascade, reached_at timestamptz not null default now());
+alter table public.pitch_alerts enable row level security;
+create or replace function public.pitch_milestone() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_event uuid := coalesce(new.event_id, old.event_id); e events; fs fund_state; v_week int; v_target int; v_paid int;
+begin
+  select * into e from events where id = v_event and kind = 'football';
+  if not found or e.day is null or e.accounts_posted or now() > ((e.day + e.time) at time zone 'Europe/London') then return null; end if;
+  -- only the next game counts as this kitty week
+  if exists (select 1 from events x where x.kind = 'football' and x.day is not null and x.day < e.day and not x.accounts_posted
+              and now() < ((x.day + x.time) at time zone 'Europe/London')) then return null; end if;
+  select * into fs from fund_state where id = 1;
+  v_week := coalesce(fs.games_played, 0) + 1;
+  v_target := case when v_week in (3, 5) then 20 else 25 end;
+  select count(*) into v_paid from bookings where event_id = v_event and status = 'booked' and paid;
+  if v_paid >= v_target then
+    insert into pitch_alerts (event_id) values (v_event) on conflict do nothing;
+    if found then
+      begin perform send_admin_alert('⚽ Second pitch: ' || v_paid || ' paid for ' || to_char(e.day, 'Dy FMDD Mon'),
+        'Week ' || v_week || ' target of ' || v_target || ' paid reached. Hire the second pitch, then allocate spots from the waiting area on the Football page.');
+      exception when others then null; end;
+    end if;
+  elsif exists (select 1 from pitch_alerts where event_id = v_event) then
+    delete from pitch_alerts where event_id = v_event;
+    begin perform send_admin_alert('⚠️ Second pitch: down to ' || v_paid || ' paid for ' || to_char(e.day, 'Dy FMDD Mon'),
+      'Below the week ' || v_week || ' target of ' || v_target || ' paid. Cancel the second pitch booking unless more pay by 6pm.');
+    exception when others then null; end;
+  end if;
+  return null;
+exception when others then
+  return null; -- never block a booking or payment
+end $$;
+drop trigger if exists zz_pitch_milestone on public.bookings;
+create trigger zz_pitch_milestone after insert or update of paid, status or delete on public.bookings
+  for each row execute function public.pitch_milestone();
 
 -- The roster, readable without signing in: names and tags only.
 -- Members first (paid, in the order they paid; then unpaid), then approved non-members.

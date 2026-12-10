@@ -1654,9 +1654,8 @@
   // Each game has its own link and QR code (#play:<game>). Anyone can ask to play: the admin approves them,
   // they're listed below every member, and they pay £6 at the pitch only, so their place isn't guaranteed.
   const playUrl = (ev) => `${location.origin}${location.pathname}#play:${ev.id}`;
-  const NM_RULES = (ev) => `<p class="note"><b>Your place isn't guaranteed.</b> Members always go above you on the list, so a member booking can move you down or off it.
-    <b>Check back here an hour before play</b> (${hhmm(String((Number(String(ev.time).slice(0, 2)) + 23) % 24).padStart(2, "0") + String(ev.time).slice(2, 5))}) to see if you have a spot. If you do, pay ${money(Math.max(Number(ev.price), 6)).replace(".00", "")} at the pitch: there's no paying in advance.</p>
-    <p class="muted">Places 1 to ${PITCH} play on one pitch. In weeks 1, 2 and 4 of each kitty we need 25 paid bookings to open 30 places on two pitches, and in weeks 3 and 5 we need 20.</p>`;
+  const NM_RULES = (ev) => `<p class="note"><b>Booking doesn't guarantee a spot.</b> It depends on numbers. Members always come first, and the organiser allocates any spare places.
+    <b>Please check back here at 6pm on ${short(parseDay(ev.day))}</b> to see if your spot has been allocated. If it has, pay ${money(Math.max(Number(ev.price), 6)).replace(".00", "")} at the pitch: there's no paying in advance.</p>`;
   async function play(el, alive, id) {
     loading(el);
     await sb.rpc("expire_unpaid");
@@ -1683,33 +1682,34 @@
     let you;
     if (mine) {
       const n = list.indexOf(mine) + 1;
-      const st = mine.status === "nm_wait" ? `<p><b>Thanks, ${esc(mine.name)}.</b> The organiser checks every request. Once you're approved, you'll appear on the list below.</p>`
-        : mine.status === "declined" ? `<p><b>Sorry, the organiser couldn't approve this request.</b> Speak to the organiser if you think something's wrong.</p>`
+      const st = mine.status === "nm_wait" ? `<p style="font-size:18px"><b>Thanks, ${esc(mine.name)}. You're in the waiting area.</b></p>
+           <p class="muted">You're not on the roster yet. Check back here at 6pm on ${short(parseDay(ev.day))} to see if your spot has been allocated.</p>`
+        : mine.status === "declined" ? `<p><b>Sorry, ${esc(mine.name)}, there's no spot for you this time.</b> We hope to see you at another game.</p>`
         : mine.here ? `<p><b>You're ticked in, ${esc(mine.name)}.</b> ${mine.paid ? "Paid, thank you. Enjoy the game!" : `Please pay ${P$} to the organiser's QR code.`}</p>`
-        : `<p style="font-size:18px"><b>${esc(mine.name)}, you're number ${n} on the list.</b></p>
-           <p class="muted">${n <= PITCH ? `If no more members book, you're in the first ${PITCH}.` : `Places above ${PITCH} need a second pitch.`} This can change until the game, so check back an hour before play.</p>`;
-      you = `<div class="card fb"><h2>Your request</h2>${st}
+        : `<p style="font-size:18px"><b>Your spot has been allocated, ${esc(mine.name)}!</b> You're number ${n} on the roster.</p>
+           <p class="muted">Pay ${P$} at the pitch. Get together at ${hhmm(ev.time)} next to Pitch 1.</p>`;
+      you = `<div class="card fb"><h2>Your booking</h2>${st}
         ${mine.status !== "declined" && !mine.here ? `<div class="form-actions" style="display:grid;gap:10px">
           <button class="btn block" id="nmSave">${ICON.share} Save this link in WhatsApp</button>
           <button class="btn block" id="nmCancel">Can't make it? Unbook</button></div>` : ""}</div>`;
     } else if (!open) {
-      you = `<div class="card fb"><h2>Ask to play</h2><p>Booking for this game opens <b>${short(opens)} at 1pm</b>. Come back to this page then.</p></div>`;
+      you = `<div class="card fb"><h2>Book a spot</h2><p>Booking for this game opens <b>${short(opens)} at 1pm</b>. Come back to this page then.</p></div>`;
     } else {
-      you = `<div class="card fb"><h2>Ask to play</h2>
-        <p class="muted">Not a member? You can still ask to play. Just your name: no email, no phone number, no card details. <a href="#account">Members, sign in</a>.</p>
+      you = `<div class="card fb"><h2>Book a spot</h2>
+        <p class="muted">Not a member? You can still book. Just your name: no email, no phone number, no card details. <a href="#account">Members, sign in</a>.</p>
         <label>Your full name</label><input id="nmName" maxlength="40" autocomplete="name" placeholder="First and last name">
         <label class="check"><input type="checkbox" id="nmAdult"> I'm 16 or over</label>
         <label class="check risk"><input type="checkbox" id="nmRisk"> I agree that I play at my own risk</label>
         ${NM_RULES(ev)}
-        <div class="form-actions"><button class="btn solid block" id="nmGo">Ask to play · ${P$} at the pitch</button></div></div>`;
+        <div class="form-actions"><button class="btn solid block" id="nmGo">Book · ${P$} at the pitch if allocated</button></div></div>`;
     }
     el.innerHTML = `<div class="events"><div class="card fb"><h2>${esc(ev.title)}</h2><p class="muted">${fmtEvent(ev)} · ${esc(ev.location)}</p>
         <p class="muted">6-a-side at Goals, Beckenham, Elmers End Road, BR3 4EJ. Get together at ${hhmm(ev.time)} next to Pitch 1. Players must be 16 or over.</p></div>
       ${you}
-      ${mine && mine.status !== "declined" ? `<div class="card fb">${NM_RULES(ev)}</div>` : ""}
+      ${mine && mine.status === "nm_wait" ? `<div class="card fb">${NM_RULES(ev)}</div>` : ""}
       <div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${list.length} on the list</span></div>
-        <p class="muted">Members first, in the order they paid. People who aren't members come after every member and pay at the pitch.</p>
-        <ol class="players">${list.map((r, i) => `<li value="${i + 1}"${r.mine ? ' style="font-weight:700"' : ""}><span>${esc(r.name)}${r.mine ? " ★ you" : ""}</span>${r.nonmember && !r.here ? '<span class="tag">Not a member · not guaranteed</span>' : r.kitty ? '<span class="tag gold">Kitty</span>' : ""}${r.paid ? '<span class="tag">Paid</span>' : r.nonmember ? "" : '<span class="tag warn">Unpaid</span>'}${r.here ? '<span class="tag">Here</span>' : ""}</li>`).join("") || '<li class="muted">No one has booked yet.</li>'}</ol>
+        <p class="muted">Members first, in the order they paid, then anyone the organiser has allocated a spot.</p>
+        <ol class="players">${list.map((r, i) => `<li value="${i + 1}"${r.mine ? ' style="font-weight:700"' : ""}><span>${esc(r.name)}${r.mine ? " ★ you" : ""}</span>${r.nonmember && !r.here ? '<span class="tag">Not a member · pays at pitch</span>' : r.kitty ? '<span class="tag gold">Kitty</span>' : ""}${r.paid ? '<span class="tag">Paid</span>' : r.nonmember ? "" : '<span class="tag warn">Unpaid</span>'}${r.here ? '<span class="tag">Here</span>' : ""}</li>`).join("") || '<li class="muted">No one has booked yet.</li>'}</ol>
         <button class="btn block" data-go="play:${ev.id}">Refresh the list</button></div>
     </div>`;
     const goBtn = $("#nmGo", el);
@@ -1719,7 +1719,7 @@
       if (!$("#nmAdult", el).checked) return toast("Players must be 16 or over");
       if (!$("#nmRisk", el).checked) return toast("Please tick to confirm you play at your own risk");
       try { goBtn.disabled = true; await q(sb.rpc("nm_book", { p_event: ev.id, p_name: name, p_adult: true, p_risk: true, p_token: guestToken() }));
-        toast("Request sent. Check back here for approval"); refresh(); }
+        toast("You're in the waiting area. Check back at 6pm"); refresh(); }
       catch (e) { goBtn.disabled = false; fail(e); }
     };
     const save = $("#nmSave", el);
@@ -1761,7 +1761,7 @@
     needSignIn(el, "book football");
     if (ev) el.insertAdjacentHTML("afterbegin", `<div class="events"><div class="card fb"><h2>${esc(ev.title)}</h2><p class="muted">${fmtEvent(ev)} · ${esc(ev.location)}</p>
       <p style="font-size:20px"><b>${n} booked</b> so far${n < ev.capacity ? `, ${ev.capacity - n} places left` : ", it's full"}.</p>
-      <p class="muted">Not a member? Ask to play without an account, and see the roster.</p><button class="btn solid block" data-go="play:${ev.id}">Not a member? Ask to play</button></div></div>`);
+      <p class="muted">Not a member? Book without an account. Spare places are allocated at 6pm on match day.</p><button class="btn solid block" data-go="play:${ev.id}">Not a member? Book here</button></div></div>`);
   }
   async function football(el, alive) {
     if (!me) return footballGuest(el, alive);
@@ -1862,13 +1862,16 @@
       you = `<div class="card fb"><h2>You</h2>${pills}${body}${friendBox}</div>`;
 
       const paidCount = bookings.filter((b) => b.paid).length;
-      const nmCard = isAdmin() ? `<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Not members, asking to play</h2><span class="muted">${nmWait.length} waiting</span></div>
-        ${nmWait.map((b) => `<div class="list-row" style="gap:8px"><span><b>${esc(b.display_name)}</b><br><span class="muted" style="font-size:13px">asked ${new Date(b.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span></span>
-          <span style="display:flex;gap:6px;flex:none"><button class="btn small solid" data-nm="${b.id}" data-ok="1">Approve</button><button class="btn small" data-nm="${b.id}" data-ok="0">Disallow</button></span></div>`).join("") || '<p class="muted">No one is waiting. Approved people show at the bottom of the roster.</p>'}
-        ${standby.length ? `<p class="muted">Approved and on the list: ${standby.map((b) => `${esc(b.display_name)} <button class="btn small" data-nm="${b.id}" data-ok="0" style="padding:2px 8px">Disallow</button>`).join(" · ")}</p>` : ""}
+      const target = [3, 5].includes(week) ? 20 : 25;
+      const nmCard = isAdmin() ? `<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Waiting area: not members</h2><span class="muted">${nmWait.length} waiting</span></div>
+        <div class="stats four"><div><span>Paid so far</span><b>${paidCount}</b></div><div><span>Ticked</span><b id="nmTicked">${nmWait.filter((b) => b.nm_pick).length}</b></div><div><span>On roster</span><b>${bookings.length + standby.length}</b></div><div><span>After publishing</span><b id="nmAfter">${bookings.length + standby.length + nmWait.filter((b) => b.nm_pick).length}</b></div></div>
+        <p class="muted">Paid so far includes kitty members. A second pitch needs <b>${target} paid</b> this week (week ${week}), and you get an alert when it's reached. Step 1: tick who gets a spot (you can change your ticks). Step 2: publish the updated roster. Only then does the roster change. They're told to check back at 6pm.</p>
+        ${nmWait.map((b) => `<label class="check"><input type="checkbox" data-pick="${b.id}" ${b.nm_pick ? "checked" : ""}> <span><b>${esc(b.display_name)}</b> <span class="muted" style="font-size:13px">· booked ${new Date(b.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span></span></label>`).join("") || '<p class="muted">No one is waiting.</p>'}
+        ${nmWait.length ? `<div class="form-actions"><button class="btn solid block" id="nmPub">Publish updated roster${nmWait.some((b) => b.nm_pick) ? ` (${nmWait.filter((b) => b.nm_pick).length} ticked)` : ""}</button></div>` : ""}
+        ${standby.length ? `<p class="muted">Published on the roster: ${standby.map((b) => `${esc(b.display_name)} <button class="btn small" data-unpub="${b.id}" style="padding:2px 8px">Back to waiting</button>`).join(" · ")}</p>` : ""}
         <button class="btn block" id="nmQr">QR code for non-members</button></div>` : "";
       players = `${nmCard}<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${bookings.length} booked · ${paidCount} paid${standby.length ? ` · ${standby.length} not members` : ""}</span></div>
-        <p class="muted">Listed in order of payment: paid members first, in the order they paid, then unpaid members, then people who aren't members (they pay at the pitch and their place isn't guaranteed). If someone drops out or is removed for not paying, everyone below moves up a place. Places 1 to ${PITCH} are guaranteed play if you arrive on time.</p>
+        <p class="muted">Listed in order of payment: paid members first, in the order they paid, then unpaid members, then anyone who isn't a member and has been allocated a spot (they pay at the pitch). If someone drops out or is removed for not paying, everyone below moves up a place. Places 1 to ${PITCH} are guaranteed play if you arrive on time.</p>
         <ol class="players">${[...bookings, ...standby].map((b, i) => `<li value="${i + 1}"><span>${esc(b.display_name)}${b.user_id === me.id || b.booked_by === me.id ? " ★" : ""}</span>${b.charge === "covered" || b.charge === "kitty" ? '<span class="tag gold">Kitty</span>' : ""}${b.status === "standby" ? '<span class="tag">Not a member · pays at pitch</span>' : b.paid ? '<span class="tag">Paid</span>' : '<span class="tag warn">Unpaid</span>'}${b.checked_in ? '<span class="tag">Here</span>' : ""}</li>`).join("") || '<li class="muted">No one has booked yet.</li>'}</ol>
         <p class="note">Second pitch: this is week ${week} of the kitty, so we need <b>${[3, 5].includes(week) ? 20 : 25} paid bookings by Friday 6pm</b> to inshaAllah book 2 pitches (up to 36 players). Otherwise it's one pitch of ${PITCH}. Can't make it? Tap "Remove me" as soon as you know, so someone else gets your place.</p></div>`;
     }
@@ -1882,8 +1885,22 @@
 
     const riskOk = () => { const r = $("#riskOk", el); if (r && r.checked) return true; toast("Please tick to confirm you play at your own risk"); return false; };
     el.querySelectorAll("[data-choice]").forEach((b) => (b.onclick = () => riskOk() && bookFootball(ev, b.dataset.choice)));
-    el.querySelectorAll("[data-nm]").forEach((b) => (b.onclick = async () => {
-      try { b.disabled = true; await q(sb.rpc("nm_decide", { p_id: b.dataset.nm, p_ok: b.dataset.ok === "1" })); toast(b.dataset.ok === "1" ? "Approved: they're on the list" : "Disallowed"); refresh(); }
+    // Step 1: ticks are saved as you go, but the roster doesn't change until step 2, Publish.
+    el.querySelectorAll("[data-pick]").forEach((c) => (c.onchange = async () => {
+      try { await q(sb.rpc("nm_pick", { p_id: c.dataset.pick, p_on: c.checked }));
+        const n = el.querySelectorAll("[data-pick]:checked").length, pub = $("#nmPub", el);
+        $("#nmTicked", el).textContent = n; $("#nmAfter", el).textContent = bookings.length + standby.length + n;
+        if (pub) pub.textContent = `Publish updated roster${n ? ` (${n} ticked)` : ""}`; }
+      catch (e) { c.checked = !c.checked; fail(e); }
+    }));
+    const pub = $("#nmPub", el);
+    if (pub) pub.onclick = async () => {
+      if (!el.querySelectorAll("[data-pick]:checked").length) return toast("Tick who gets a spot first");
+      try { pub.disabled = true; const n = await q(sb.rpc("nm_publish", { p_event: ev.id })); toast(`Roster published: ${n} added`); refresh(); }
+      catch (e) { pub.disabled = false; fail(e); }
+    };
+    el.querySelectorAll("[data-unpub]").forEach((b) => (b.onclick = async () => {
+      try { b.disabled = true; await q(sb.rpc("nm_unpublish", { p_id: b.dataset.unpub })); toast("Back in the waiting area"); refresh(); }
       catch (e) { b.disabled = false; fail(e); }
     }));
     if ($("#nmQr", el)) $("#nmQr", el).onclick = () => playQrModal(ev);
