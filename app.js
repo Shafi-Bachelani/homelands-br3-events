@@ -1895,15 +1895,19 @@
       const target = [3, 5].includes(week) ? 20 : 25;
 
       players = `<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${bookings.length} booked · ${paidCount} paid${standby.length ? ` · ${standby.length} not members` : ""}</span></div>
-        <p class="muted">Listed in order of payment: paid members first, in the order they paid, then unpaid members, then anyone who isn't a member and has been allocated a spot (they pay at the pitch). If someone drops out or is removed for not paying, everyone below moves up a place. Places 1 to ${PITCH} are guaranteed play if you arrive on time.</p>
+        <p class="muted" style="margin:4px 0 8px">Week ${week} of the kitty: <b>${[3, 5].includes(week) ? 20 : 25} paid bookings</b> by Friday 6pm for a second pitch. Places 1 to ${PITCH} are guaranteed if you arrive on time.</p>
         <ol class="players">${[...bookings, ...standby].map((b, i) => `<li value="${i + 1}"><span>${esc(b.display_name)}${b.user_id === me.id || b.booked_by === me.id ? " ★" : ""}</span>${b.charge === "covered" || b.charge === "kitty" ? '<span class="tag gold">Kitty</span>' : ""}${b.status === "standby" ? '<span class="tag">Not a member · pays at pitch</span>' : b.paid ? '<span class="tag">Paid</span>' : '<span class="tag warn">Unpaid</span>'}${b.checked_in ? '<span class="tag">Here</span>' : ""}</li>`).join("") || '<li class="muted">No one has booked yet.</li>'}</ol>
-        <p class="note">Second pitch: this is week ${week} of the kitty, so we need <b>${[3, 5].includes(week) ? 20 : 25} paid bookings by Friday 6pm</b> to inshaAllah book 2 pitches (up to 36 players). Otherwise it's one pitch of ${PITCH}. Can't make it? Tap "Remove me" as soon as you know, so someone else gets your place.</p></div>`;
+        <details class="info"><summary><b>How the list and the second pitch work</b></summary>
+          <p><b>Order:</b> paid members first, in the order they paid, then unpaid members, then anyone who isn't a member and has been given a spot (they pay at the pitch). If someone drops out or is removed for not paying, everyone below moves up a place.</p>
+          <p><b>Second pitch:</b> in weeks 1, 2 and 4 of the kitty, 25 paid bookings by Friday 6pm means we inshaAllah book 2 pitches. In weeks 3 and 5 it's 20 paid bookings, as long as we reach 30 players in all, counting non-members from the waiting area and people paying cash at the pitch.</p>
+          <p><b>Places:</b> the roster shows 30 places. Once we reach 25 we may open more places, up to 36. Otherwise it's one pitch of ${PITCH}.</p>
+          <p>Can't make it? Tap "Remove me" as soon as you know, so someone else gets your place.</p></details></div>`;
     }
 
     const fund = `<div class="card fb"><p class="muted" style="margin:0">Kitty fund <b>${money(fs.kitty)}</b> · kitty ${fs.session_no}, ${fs.games_played} of 5 games played${fs.games_played < 5 ? `, next is game ${fs.games_played + 1} of 5` : ""}. Past accounts are in the <a href="#chat:football-accounts">Friday Football Accounts chat</a>.</p>
-      ${isDoor() || supFootball() ? `<div class="form-actions"><button class="btn solid block" data-go="supervisors">Football Supervisors</button>${isAdmin() ? '<button class="btn block" data-go="footballadmin">Football Accounts</button>' : ""}</div>` : ""}</div>`;
+      ${isDoor() || supFootball() ? `<div class="row" style="gap:8px;margin-top:10px"><button class="btn small" data-go="supervisors">Football Supervisors</button>${isAdmin() ? '<button class="btn small" data-go="footballadmin">Football Accounts</button>' : ""}</div>` : ""}</div>`;
 
-    el.innerHTML = `<div class="events">${offerBanner(allGames, true)}${top}${ev ? footballInfo(ev, fs) : ""}${you}${players}${fund}<div id="awards"></div></div>`;
+    el.innerHTML = `<div class="events">${offerBanner(allGames, true)}${top}${ev ? footballInfo(ev, fs) : ""}${fund}${you}${players}<div id="awards"></div></div>`;
     footballAwards($("#awards", el), alive);
     el.querySelectorAll("[data-ticket]").forEach((b) => (b.onclick = () => showTicket(b.dataset.ticket)));
 
