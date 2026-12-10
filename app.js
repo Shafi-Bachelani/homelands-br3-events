@@ -542,10 +542,9 @@
       sb.rpc("expire_unpaid").then(() => q(sb.rpc("event_places"))),
       me ? q(sb.from("bookings").select("id,event_id,status,code").eq("user_id", me.id).neq("status", "cancelled")) : [],
       myGroups(),
-      sb.from("fund_state").select("intro_offer").single().then((r) => !!r.data?.intro_offer, () => false),
       sb.from("groups").select("id,guests_allowed").then((r) => (r.data || []).filter((x) => x.guests_allowed).map((x) => x.id), () => []),
       me ? sb.from("supervisor_applications").select("*").eq("user_id", me.id).then((r) => r.data || [], () => []) : [],
-    ]).then(([l, p, m, g, io, gg, sa]) => { joined = g; introOn = io; guestGroups = gg; myApps = sa; return [l, p, m]; });
+    ]).then(([l, p, m, g, gg, sa]) => { joined = g; guestGroups = gg; myApps = sa; return [l, p, m]; });
     if (!alive()) return;
     list.forEach(nextWeekly);
     const taken = Object.fromEntries(places.map((p) => [p.event_id, Number(p.taken)]));
@@ -555,7 +554,7 @@
     const rank = (e) => (!e.day ? 1 : eventEnd(e) < now ? 2 : 0);
     list.sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? a.title.localeCompare(b.title) : rank(a) === 2 ? eventStart(b) - eventStart(a) : eventStart(a) - eventStart(b)));
     el.innerHTML = `<div class="events">
-      ${offerBanner(list, false)}${introBanner(introOn, false)}${footballersBanner(list)}
+      ${offerBanner(list, false)}${footballersBanner(list)}
       ${raceBanner(list, myBk)}
       ${whatWeDo(list)}
       ${isOrg() ? `<a class="btn block" href="#admin">${ICON.tools} Add or manage events</a>` : ""}
@@ -657,7 +656,6 @@
     });
   }
   // While the admin has the new member offer switched on, a banner on Events and Football says so.
-  let introOn = false;
   // Chats that non-members can read and join in as a guest (the Quran chat).
   let guestGroups = [];
   // This person's supervisor applications, keyed by event.
@@ -702,8 +700,6 @@
       };
     });
   }
-  const introBanner = (on, onFootball) => (on ? `<a class="offer${onFootball ? "" : " footie-offer"}" href="#football"><small>New member offer</small><b>New members, not in the kitty, pay just £1 for their first game</b>
-      <span>Whilst the offer lasts.${onFootball ? "" : " Tap to book →"}</span></a>` : "");
   // An upcoming event with a footballers' price (met by the Footballing Events fund) gets a banner on Events.
   const footballersBanner = (list) => list.filter((ev) => ev.kind === "event" && ev.fund === "events" && Number(ev.fund_cover) > 0 && Number(ev.price) > 0 && ev.day && eventEnd(ev) > new Date())
     .map((ev) => { const pay = Math.max(0, Number(ev.price) - Number(ev.fund_cover));
@@ -1815,7 +1811,7 @@
     const bookings = rosterOrder(fetched.filter((b) => b.status === "booked"));
     const removed = ev ? (await q(sb.from("football_removed").select("event_id").eq("event_id", ev.id).eq("user_id", me.id)).catch(() => [])).length > 0 : false;
     // New member offer: their first game is £1 and the events fund pays the rest.
-    const intro = ev && fs.intro_offer && !bookings.some((b) => b.user_id === me.id) ? await q(sb.rpc("my_intro_offer")).catch(() => false) : false;
+    const intro = false; // the new member £1 offer has ended (Shafi, 10 Dec 2026)
     if (!alive()) return;
     await loadMe();
     const kitty = me.kitty_session === fs.session_no;
@@ -1914,7 +1910,7 @@
     const fund = `<div class="card fb"><p class="muted" style="margin:0">Kitty fund <b>${money(fs.kitty)}</b> · kitty ${fs.session_no}, ${fs.games_played} of 5 games played${fs.games_played < 5 ? `, next is game ${fs.games_played + 1} of 5` : ""}. Past accounts are in the <a href="#chat:football-accounts">Friday Football Accounts chat</a>.</p>
       ${isDoor() || supFootball() ? `<div class="form-actions"><button class="btn solid block" data-go="supervisors">Football Supervisors</button>${isAdmin() ? '<button class="btn block" data-go="footballadmin">Football Accounts</button>' : ""}</div>` : ""}</div>`;
 
-    el.innerHTML = `<div class="events">${offerBanner(allGames, true)}${introBanner(fs.intro_offer, true)}${top}${ev ? footballInfo(ev, fs) : ""}${you}${players}${fund}<div id="awards"></div></div>`;
+    el.innerHTML = `<div class="events">${offerBanner(allGames, true)}${top}${ev ? footballInfo(ev, fs) : ""}${you}${players}${fund}<div id="awards"></div></div>`;
     footballAwards($("#awards", el), alive);
     el.querySelectorAll("[data-ticket]").forEach((b) => (b.onclick = () => showTicket(b.dataset.ticket)));
 
@@ -2271,9 +2267,7 @@
     const charged = bookings.filter((b) => b.charge !== "covered");
     const METHODS = { card: "Card", transfer: "Transfer", cash: "Cash", owes: "Owes" };
     const adminBits = `${full ? `<h3>Next game</h3><button class="btn small" id="addGame">Add game for ${short(nextFri)}</button>` : ""}
-      ${isAdmin() && "intro_offer" in fs ? `<h3>New member offer · ${fs.intro_offer ? "On" : "Off"}</h3>
-      <p class="muted">${fs.intro_offer ? `Any member who joined since ${short(new Date(fs.intro_since))} and hasn't played yet pays £1 for their first game, and the events fund pays the rest when the accounts are posted.` : "Switch it on and anyone who joins from then on pays £1 for their first game, with the rest paid by the events fund."}</p>
-      <button class="btn small" id="introSwitch">${fs.intro_offer ? "End the offer" : "Start the offer"}</button>` : ""}`;
+`;
     const pitchDefault = bookings.length >= 28 ? "134.00" : "67.00";
     const hereN = currentBookings.filter((b) => b.checked_in).length, missN = currentBookings.length - hereN;
     box.innerHTML = night ? `<div class="card fb"><h2>Football Supervisors</h2>
@@ -2370,12 +2364,6 @@
       $("#fbScan", box).onclick = () => scanTicket(checkIn);
       whosIn($("#fbIn", box), current.id, (t) => { const c = box.querySelector(`[data-here="${t.id}"]`); if (c && t.status === "booked") refresh(); });
     }
-    const isw = $("#introSwitch", box);
-    if (isw) isw.onclick = async () => {
-      if (fs.intro_offer && isw.dataset.sure !== "1") { isw.dataset.sure = "1"; isw.textContent = "Tap again to end the offer"; return; }
-      try { isw.disabled = true; await q(sb.rpc("set_intro_offer", { p_on: !fs.intro_offer })); toast(fs.intro_offer ? "New member offer ended" : "New member offer started"); refresh(); }
-      catch (e) { isw.disabled = false; fail(e); }
-    };
     if ($("#addGame", box)) $("#addGame", box).onclick = async () => {
       try {
         await q(sb.from("events").insert({ kind: "football", title: "Friday Weekly Footie", day: dayKey(nextFri), time: "21:15", location: "Goals Beckenham, Elmers End",
@@ -2397,7 +2385,7 @@
         const price = t === "kitty" ? 15 : Number(current.price);
         // Offer prices are for members; anyone else pays the full £6.
         $("#wiPrice", box).textContent = t === "topup" ? `Tops up ${wu.value ? money(left(payg.get(wu.value))) : "the rest"} by`
-          : `Pays ${money(t === "kitty" ? 15 : wu.value ? price : Math.max(price, 6))}${t === "payg" && wu.value && fs.intro_offer ? " (£1 if it's a new member's first game)" : ""} by`;
+          : `Pays ${money(t === "kitty" ? 15 : wu.value ? price : Math.max(price, 6))} by`;
         $("#wiName", box).disabled = t !== "payg" || !!wu.value;
       };
       wt.onchange = () => { fill(); sync(); }; wu.onchange = sync; fill(); sync();
@@ -3489,7 +3477,7 @@
         return `<div class="card" style="padding:14px;margin-bottom:10px"><b>${esc(m.name)}</b>
           <div class="muted">${pc ? `${esc(pc.postcode)}${pc.miles != null ? ` · ${pc.miles} miles from BR3` : " · distance not checked"}` : "No postcode given"} · joined ${short(new Date(m.created_at))}</div>
           ${far ? '<span class="tag warn">Outside 5 miles</span>' : ""}
-          ${alikes.some((x) => x.user_id === m.id) ? `<div class="note lookalike" style="margin-top:8px"><b>⚠ Looks like another account.</b> Check before approving: someone may be joining again for the £1 first game.
+          ${alikes.some((x) => x.user_id === m.id) ? `<div class="note lookalike" style="margin-top:8px"><b>⚠ Looks like another account.</b> Check before approving: someone may be joining twice.
             <ul style="margin:6px 0 0;padding-left:20px">${alikes.filter((x) => x.user_id === m.id).map((x) => `<li><b>${esc(x.other_name || "Unknown")}</b>: ${x.reasons.map(esc).join(", ")}</li>`).join("")}</ul></div>` : ""}
           ${ap ? `<p style="white-space:pre-line;margin:8px 0">${esc(ap.answers || "Application received.")}</p>` : `<p class="muted">No application yet. Removed ${short(new Date(new Date(m.created_at).getTime() + 864e5))} if none arrives.</p>`}
           <div class="row" style="gap:8px"><button class="btn solid small" data-approve="${m.id}">Approve</button><button class="btn small" data-decline="${m.id}" data-name="${esc(m.name)}">Decline</button></div></div>`;
