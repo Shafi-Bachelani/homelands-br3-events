@@ -6,16 +6,18 @@
 --   * Their booking waits in a waiting area (not on the roster). They're told
 --     to check back at 6pm on match day. The admin ticks who gets a spot
 --     (usually once the second pitch is confirmed), then publishes the
---     updated roster: only then do they show, below every member.
---   * Admin alerts when paid bookings reach the second pitch target (25 in
---     kitty weeks 1, 2, 4; 20 in weeks 3, 5) and if they drop back below.
---     They can't pay in advance: £6 at the pitch only. Ticking them in at the
+--     updated roster: only then do they show on it.
+--   * They can't pay in advance: £6 at the pitch only. Ticking them in at the
 --     pitch makes them a normal pay-and-play place, so they can pay by the
 --     organisers' QR, and can win (not cast) award votes.
 --   * They can unbook from the same phone any time before the game.
---   * Members are listed in the order they PAID (paid_at), then unpaid
---     members, then non-members.
---  Statuses used: nm_wait (waiting for approval), standby (approved,
+--   * Admin alerts when paid bookings reach the second pitch target (25 in
+--     kitty weeks 1, 2, 4; 20 in weeks 3, 5) and if they drop back below.
+--   * Roster order: 1) paid members, in the order they paid (kitty included);
+--     2) unpaid members, who must pay by Thu 11pm (or within 30 minutes if
+--     booked later) or lose the place; 3) non-members the admin has published.
+--     Non-members still in the waiting area aren't on the roster at all.
+--  Statuses used: nm_wait (waiting area), standby (published on the roster,
 --  not yet ticked in), declined. None of them count as 'booked', so member
 --  capacity, accounts, the Thu 11pm release and credits are unchanged.
 --  Run once in Supabase → SQL Editor → New query → Run. Safe to run again.

@@ -1887,7 +1887,9 @@
     el.querySelectorAll("[data-ticket]").forEach((b) => (b.onclick = () => showTicket(b.dataset.ticket)));
 
     const riskOk = () => { const r = $("#riskOk", el); if (r && r.checked) return true; toast("Please tick to confirm you play at your own risk"); return false; };
-    el.querySelectorAll("[data-choice]").forEach((b) => (b.onclick = () => riskOk() && bookFootball(ev, b.dataset.choice)));
+    // Anyone who'll have money to pay after booking is warned about the pay deadline first.
+    const mustPay = (price) => !kitty && !me.family && !(useCredit && Number(me.credit) >= price);
+    el.querySelectorAll("[data-choice]").forEach((b) => (b.onclick = () => riskOk() && bookFootball(ev, b.dataset.choice, mustPay(intro && P > 1 ? 1 : P))));
     // Step 1: ticks are saved as you go, but the roster doesn't change until step 2, Publish.
     el.querySelectorAll("[data-pick]").forEach((c) => (c.onchange = async () => {
       try { await q(sb.rpc("nm_pick", { p_id: c.dataset.pick, p_on: c.checked }));
@@ -1954,7 +1956,7 @@
       <p style="line-height:1.5">This Friday is <b>week ${week} of up to 5</b> in kitty ${fs.session_no}.<br>The kitty fund is currently <b>${money(fs.kitty)}</b>.</p>
       <p class="muted" style="line-height:1.5">The kitty resets when the fund drops below £150 or after week 5, whichever comes first. Then everyone goes back to ordinary membership and chooses £15 or pay as you play again. Joining now covers at most ${5 - fs.games_played} game${5 - fs.games_played === 1 ? "" : "s"}, and fewer if the fund runs low first.</p>
       <div class="form-actions"><button class="btn solid block" id="join">Join the kitty and book · ${me.family ? "£15 by transfer" : useCredit && Number(me.credit) > 0 ? (Number(me.credit) >= 15 ? "£15 from my credit" : `${money(15 - Number(me.credit))} + ${money(me.credit)} credit`) : "£15"}</button></div>`, (m) => {
-      $("#join", m).onclick = () => { closeModal(); bookFootball(ev, "kitty"); };
+      $("#join", m).onclick = () => { closeModal(); bookFootball(ev, "kitty", !me.family && !(useCredit && Number(me.credit) >= 15)); };
     });
     const cx = $("#cancel", el);
     if (cx) cx.onclick = async () => {
@@ -2054,7 +2056,20 @@
     });
   }
   let useCredit = true; // the member's choice on the booking screen: put their credit towards it, or keep it
-  async function bookFootball(ev, choice) {
+  // Before an unpaid booking: they must tick that they'll pay in time or lose the place (and can't rebook).
+  function payWarn(ev) {
+    const late = new Date() > fbPayBy(ev);
+    return new Promise((resolve) => modal(`<h2>Before you book</h2>
+      <p style="line-height:1.5">You need to pay ${late ? "<b>within 30 minutes</b>" : "<b>by Thursday 11pm</b>"}, otherwise you lose your place and <b>can't rebook</b> this game.</p>
+      <label class="check"><input type="checkbox" id="pwOk"> I understand. I'll pay ${late ? "within 30 minutes" : "by Thursday 11pm"}.</label>
+      <p class="muted">Are you sure you want to book now?</p>
+      <div class="form-actions" style="display:grid;gap:10px"><button class="btn solid block" id="pwGo">Book now</button><button class="btn block" id="pwLater">Come back and book later</button></div>`, (m) => {
+      $("#pwGo", m).onclick = () => { if (!$("#pwOk", m).checked) return toast("Please tick to confirm you'll pay in time"); closeModal(); resolve(true); };
+      $("#pwLater", m).onclick = () => { closeModal(); resolve(false); };
+    }));
+  }
+  async function bookFootball(ev, choice, mustPay) {
+    if (mustPay && !(await payWarn(ev))) return;
     try {
       const b = await q(sb.rpc("book_football", { p_event: ev.id, p_choice: choice, p_risk: true, p_use_credit: useCredit && !me.family && Number(me.credit) > 0 }));
       toast(b.paid ? "You're booked ✓" : "Booked. Pay by Thursday 11pm to keep your place");
