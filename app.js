@@ -953,8 +953,8 @@
         ${t.apply_form && ["pending", "booked", "waitlist"].includes(t.status) ? (t.applied ? '<p class="muted">✓ Application form received.</p>'
           : `<p class="note">${t.status === "pending" ? "<b>Step 2:</b> fill in our application form. The organiser checks it before approving you." : "Please fill in the tournament questions too."}</p>
             <a class="btn solid block" target="_blank" rel="noopener" href="${esc(applyFormUrl({ ...t, member: !!me, ...(state.applyInfo?.[t.code] || {}), vet: t.vet }))}">Fill in the application form</a>`) : ""}
-        ${!t.paid && Number(t.amount) > 0 && t.status === "booked" ? `<p class="note">${money(t.amount)} still to pay.</p><button class="btn solid block" data-pay="${esc(t.code)}" data-extra="1">Pay ${money(t.amount)} by card</button>` : ""}
-        ${t.status === "pending" && t.apply_form ? `<p class="note">Approval usually takes a day. Come back after 24 hours: tap <b>Applied · Check if approved</b> on the event, on this phone. If you're approved, complete your application by paying ${money(t.amount)}, and your QR ticket appears here. If not, spaces may have been limited: after this preliminary speed chess tournament we will be organising a fuller version, or you can apply again to come as a spectator rather than a participant.</p>
+        ${!t.paid && Number(t.amount) > 0 && t.status === "booked" ? `<p class="note">${money(t.amount)} still to pay.${t.apply_form ? " Please pay within 24 hours of being approved, or the place is released. If that happens, you can simply apply again." : ""}</p><button class="btn solid block" data-pay="${esc(t.code)}" data-extra="1">Pay ${money(t.amount)} by card</button>` : ""}
+        ${t.status === "pending" && t.apply_form ? `<p class="note">Approval usually takes a day. Come back after 24 hours: tap <b>Applied · Check if approved</b> on the event, on this phone. If you're approved, complete your application by paying ${money(t.amount)} within 24 hours, and your QR ticket appears here. If not, spaces may have been limited: after this preliminary speed chess tournament we will be organising a fuller version, or you can apply again to come as a spectator rather than a participant.</p>
             <p class="muted" style="font-size:14px">Keep your code <b>${esc(t.code)}</b> (a screenshot is fine) in case you change phone.</p>`
           : t.status === "pending" ? '<p class="note">Thanks, your request has been received. An organiser will check it, and your QR ticket appears here once it\'s approved. Open My Tickets on this phone to check.</p>'
           : t.status === "declined" ? '<p class="note">Sorry, we can\'t offer you a place at this event.</p>'
@@ -1605,7 +1605,7 @@
     const guestName = b.display_name.replace(/ \([^)]*\)$/, ""), pitch = b.pitch_link;
     const due = b.paid && b.topup_method === "link" ? Number(b.topup) : Number(b.amount) - Number(b.credit_used || 0); // a QR kitty top-up pays just the top-up
     const url = `${location.origin}${location.pathname}#guest:${b.code}`;
-    const text = pitch ? `Hi ${guestName}, please pay ${money(due)} ${b.topup_method === "link" ? "to top up to the kitty" : "for tonight's football"} here:`
+    const text = pitch ? `Hi ${guestName}, please pay ${money(due)} ${b.topup_method === "link" ? "to top up to the kitty" : ev.kind === "football" ? "for tonight's football" : `for ${ev.title}`} here:`
       : `Hi ${guestName}, I've booked you in for football on ${short(parseDay(ev.day))} at ${hhmm(ev.time)}. Please pay ${money(due)} for your place ${payByText(ev, b.created_at)}, or it's released. Your QR code ticket is on the same page, so take a screenshot and show it at the game:`;
     modal(`<button class="close" aria-label="Close">×</button><h2>${pitch ? `${esc(guestName)}: scan to pay` : `Send ${esc(guestName)} a payment link`}</h2>
       ${pitch ? `<p>Ask ${esc(guestName)} to scan this with their phone camera and pay ${money(due)} by card.</p><div id="glQr" style="display:grid;place-items:center;background:#fff;padding:12px;border-radius:10px;margin:10px 0"></div>` : ""}
@@ -1646,12 +1646,12 @@
       <p style="font-size:18px"><b>${esc(g.guest)}</b>, ${g.pitch ? "added by the organisers" : `booked by <b>${esc(g.member)}</b>`}</p>
       ${g.pitch ? "" : `<div class="ticket"><div class="qr" id="gq"></div><div class="code">${esc(code)}</div><div class="muted">Take a screenshot and show this QR code at the game. The friend who booked you has a copy too.</div></div>`}
       ${g.paid ? `<p class="note">Paid, thank you. See you on the pitch!</p>`
-        : g.pitch ? `<p class="note">Please pay <b>${money(g.amount)}</b> ${g.topup ? "to top up to the kitty for this session" : "for tonight's game"}.</p>
+        : g.pitch ? `<p class="note">Please pay <b>${money(g.amount)}</b> ${g.topup ? "to top up to the kitty for this session" : ev.kind === "football" ? "for tonight's game" : `for ${esc(ev.title)}`}.</p>
           <button class="btn solid block" data-pay="${esc(code)}" data-guest="1">Pay ${money(g.amount)} by card</button>`
         : open ? `<p class="note">Please pay <b>${money(g.amount)}</b> ${payByText(ev, g.created_at)}, or your place is released.</p>
           <button class="btn solid block" data-pay="${esc(code)}" data-guest="1">Pay ${money(g.amount)} by card</button>`
         : `<p class="note">The time to pay has passed, so this place is being released.</p>`}
-      <p class="muted">6-a-side at Goals, Beckenham, Elmers End Road, BR3 4EJ. Get together at ${hhmm(ev.time)} next to Pitch 1. Players must be 16 or over, and play is at your own risk.</p>
+      ${ev.kind === "football" ? `<p class="muted">6-a-side at Goals, Beckenham, Elmers End Road, BR3 4EJ. Get together at ${hhmm(ev.time)} next to Pitch 1. Players must be 16 or over, and play is at your own risk.</p>` : ""}
     </div></div>`;
     if ($("#gq", el)) qr($("#gq", el), code);
   }
@@ -1893,15 +1893,8 @@
 
       const paidCount = bookings.filter((b) => b.paid).length;
       const target = [3, 5].includes(week) ? 20 : 25;
-      const nmCard = isAdmin() ? `<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Waiting area: not members</h2><span class="muted">${nmWait.length} waiting</span></div>
-        <div class="stats four"><div><span>Paid so far</span><b>${paidCount}</b></div><div><span>Ticked</span><b id="nmTicked">${nmWait.filter((b) => b.nm_pick).length}</b></div><div><span>On roster</span><b>${bookings.length + standby.length}</b></div><div><span>After publishing</span><b id="nmAfter">${bookings.length + standby.length + nmWait.filter((b) => b.nm_pick).length}</b></div></div>
-        <p class="muted">Paid so far includes kitty members. A second pitch needs <b>${target} paid</b> this week (week ${week}), and you get an alert when it's reached. Step 1: tick who gets a spot (you can change your ticks). Step 2: publish the updated roster. Only then does the roster change. They're told to check back at 6pm.</p>
-        ${nmWait.map((b) => `<label class="check"><input type="checkbox" data-pick="${b.id}" ${b.nm_pick ? "checked" : ""}> <span><b>${esc(b.display_name)}</b> <span class="muted" style="font-size:13px">· booked ${new Date(b.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span></span></label>`).join("") || '<p class="muted">No one is waiting.</p>'}
-        ${nmWait.length ? `<div class="form-actions"><button class="btn solid block" id="nmPub">Publish updated roster${nmWait.some((b) => b.nm_pick) ? ` (${nmWait.filter((b) => b.nm_pick).length} ticked)` : ""}</button></div>` : ""}
-        ${standby.length ? `<p class="muted">Published on the roster: ${standby.map((b) => `${esc(b.display_name)} <button class="btn small" data-unpub="${b.id}" style="padding:2px 8px">Back to waiting</button>`).join(" · ")}</p>` : ""}
-        <div class="form-actions" style="display:grid;gap:10px"><button class="btn block" id="onePitch">${ev.one_pitch ? "Undo: we have 2 pitches after all" : "Can't hire a second pitch: only 1 pitch this week (max 18)"}</button>
-        <button class="btn block" id="nmQr">QR code for non-members</button></div></div>` : "";
-      players = `${nmCard}<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${bookings.length} booked · ${paidCount} paid${standby.length ? ` · ${standby.length} not members` : ""}</span></div>
+
+      players = `<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${bookings.length} booked · ${paidCount} paid${standby.length ? ` · ${standby.length} not members` : ""}</span></div>
         <p class="muted">Listed in order of payment: paid members first, in the order they paid, then unpaid members, then anyone who isn't a member and has been allocated a spot (they pay at the pitch). If someone drops out or is removed for not paying, everyone below moves up a place. Places 1 to ${PITCH} are guaranteed play if you arrive on time.</p>
         <ol class="players">${[...bookings, ...standby].map((b, i) => `<li value="${i + 1}"><span>${esc(b.display_name)}${b.user_id === me.id || b.booked_by === me.id ? " ★" : ""}</span>${b.charge === "covered" || b.charge === "kitty" ? '<span class="tag gold">Kitty</span>' : ""}${b.status === "standby" ? '<span class="tag">Not a member · pays at pitch</span>' : b.paid ? '<span class="tag">Paid</span>' : '<span class="tag warn">Unpaid</span>'}${b.checked_in ? '<span class="tag">Here</span>' : ""}</li>`).join("") || '<li class="muted">No one has booked yet.</li>'}</ol>
         <p class="note">Second pitch: this is week ${week} of the kitty, so we need <b>${[3, 5].includes(week) ? 20 : 25} paid bookings by Friday 6pm</b> to inshaAllah book 2 pitches (up to 36 players). Otherwise it's one pitch of ${PITCH}. Can't make it? Tap "Remove me" as soon as you know, so someone else gets your place.</p></div>`;
@@ -1918,31 +1911,6 @@
     // Anyone who'll have money to pay after booking is warned about the pay deadline first.
     const mustPay = (price) => !kitty && !me.family && !(useCredit && Number(me.credit) >= price);
     el.querySelectorAll("[data-choice]").forEach((b) => (b.onclick = () => riskOk() && bookFootball(ev, b.dataset.choice, mustPay(intro && P > 1 ? 1 : P))));
-    // Step 1: ticks are saved as you go, but the roster doesn't change until step 2, Publish.
-    el.querySelectorAll("[data-pick]").forEach((c) => (c.onchange = async () => {
-      try { await q(sb.rpc("nm_pick", { p_id: c.dataset.pick, p_on: c.checked }));
-        const n = el.querySelectorAll("[data-pick]:checked").length, pub = $("#nmPub", el);
-        $("#nmTicked", el).textContent = n; $("#nmAfter", el).textContent = bookings.length + standby.length + n;
-        if (pub) pub.textContent = `Publish updated roster${n ? ` (${n} ticked)` : ""}`; }
-      catch (e) { c.checked = !c.checked; fail(e); }
-    }));
-    const pub = $("#nmPub", el);
-    if (pub) pub.onclick = async () => {
-      if (!el.querySelectorAll("[data-pick]:checked").length) return toast("Tick who gets a spot first");
-      try { pub.disabled = true; const n = await q(sb.rpc("nm_publish", { p_event: ev.id })); toast(`Roster published: ${n} added`); refresh(); }
-      catch (e) { pub.disabled = false; fail(e); }
-    };
-    el.querySelectorAll("[data-unpub]").forEach((b) => (b.onclick = async () => {
-      try { b.disabled = true; await q(sb.rpc("nm_unpublish", { p_id: b.dataset.unpub })); toast("Back in the waiting area"); refresh(); }
-      catch (e) { b.disabled = false; fail(e); }
-    }));
-    if ($("#nmQr", el)) $("#nmQr", el).onclick = () => playQrModal(ev);
-    const op = $("#onePitch", el);
-    if (op) op.onclick = async () => {
-      if (op.dataset.sure !== "1") { op.dataset.sure = "1"; op.textContent = ev.one_pitch ? "Tap again: back to 2 pitches, up to 36" : "Tap again: tell everyone only 1 pitch, max 18"; return; }
-      try { op.disabled = true; await q(sb.rpc("set_one_pitch", { p_event: ev.id, p_on: !ev.one_pitch })); toast(ev.one_pitch ? "Back to 2 pitches" : "Only 1 pitch this week: max 18"); refresh(); }
-      catch (e) { op.disabled = false; fail(e); }
-    };
     el.querySelectorAll('[name="useCr"]').forEach((r) => (r.onchange = () => { useCredit = r.value === "1"; const ok = $("#riskOk", el)?.checked; refresh().then(() => { const c = $("#riskOk", view); if (c && ok) c.checked = true; }); }));
     const af = $("#addFriend", el);
     if (af) af.onclick = () => modal(`<h2>Add a friend</h2>
@@ -2219,6 +2187,48 @@
       <p class="muted">Figures in brackets are taken off. Card fees are what Square kept. If someone paid but didn't come (No show), whether they removed themselves, were removed, or just weren't ticked as here, what they paid goes on their account as credit and shows in the Credit column in brackets. Credit used to pay for a game shows without brackets.</p>
       ${writeDown}`;
   }
+  // Football Supervisors: the waiting area for people who aren't members. Step 1 tick who gets a spot, step 2 publish.
+  // ev = this week's game, fetched = all its bookings (not cancelled), fs = fund_state.
+  function nmWaitCard(el, ev, fetched, fs) {
+    const nmWait = fetched.filter((b) => b.status === "nm_wait"), standby = fetched.filter((b) => b.status === "standby");
+    const bookings = fetched.filter((b) => b.status === "booked");
+    const week = fs.games_played + 1;
+    const paidCount = bookings.filter((b) => b.paid).length;
+    const target = [3, 5].includes(week) ? 20 : 25;
+    el.innerHTML = `<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Waiting area: not members</h2><span class="muted">${nmWait.length} waiting</span></div>
+        <div class="stats four"><div><span>Paid so far</span><b>${paidCount}</b></div><div><span>Ticked</span><b id="nmTicked">${nmWait.filter((b) => b.nm_pick).length}</b></div><div><span>On roster</span><b>${bookings.length + standby.length}</b></div><div><span>After publishing</span><b id="nmAfter">${bookings.length + standby.length + nmWait.filter((b) => b.nm_pick).length}</b></div></div>
+        <p class="muted">Paid so far includes kitty members. A second pitch needs <b>${target} paid</b> this week (week ${week}), and you get an alert when it's reached. Step 1: tick who gets a spot (you can change your ticks). Step 2: publish the updated roster. Only then does the roster change. They're told to check back at 6pm.</p>
+        ${nmWait.map((b) => `<label class="check"><input type="checkbox" data-pick="${b.id}" ${b.nm_pick ? "checked" : ""}> <span><b>${esc(b.display_name)}</b> <span class="muted" style="font-size:13px">· booked ${new Date(b.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span></span></label>`).join("") || '<p class="muted">No one is waiting.</p>'}
+        ${nmWait.length ? `<div class="form-actions"><button class="btn solid block" id="nmPub">Publish updated roster${nmWait.some((b) => b.nm_pick) ? ` (${nmWait.filter((b) => b.nm_pick).length} ticked)` : ""}</button></div>` : ""}
+        ${standby.length ? `<p class="muted">Published on the roster: ${standby.map((b) => `${esc(b.display_name)} <button class="btn small" data-unpub="${b.id}" style="padding:2px 8px">Back to waiting</button>`).join(" · ")}</p>` : ""}
+        <div class="form-actions" style="display:grid;gap:10px"><button class="btn block" id="onePitch">${ev.one_pitch ? "Undo: we have 2 pitches after all" : "Can't hire a second pitch: only 1 pitch this week (max 18)"}</button>
+        <button class="btn block" id="nmQr">QR code for non-members</button></div></div>`;
+    // Step 1: ticks are saved as you go, but the roster doesn't change until step 2, Publish.
+    el.querySelectorAll("[data-pick]").forEach((c) => (c.onchange = async () => {
+      try { await q(sb.rpc("nm_pick", { p_id: c.dataset.pick, p_on: c.checked }));
+        const n = el.querySelectorAll("[data-pick]:checked").length, pub = $("#nmPub", el);
+        $("#nmTicked", el).textContent = n; $("#nmAfter", el).textContent = bookings.length + standby.length + n;
+        if (pub) pub.textContent = `Publish updated roster${n ? ` (${n} ticked)` : ""}`; }
+      catch (e) { c.checked = !c.checked; fail(e); }
+    }));
+    const pub = $("#nmPub", el);
+    if (pub) pub.onclick = async () => {
+      if (!el.querySelectorAll("[data-pick]:checked").length) return toast("Tick who gets a spot first");
+      try { pub.disabled = true; const n = await q(sb.rpc("nm_publish", { p_event: ev.id })); toast(`Roster published: ${n} added`); refresh(); }
+      catch (e) { pub.disabled = false; fail(e); }
+    };
+    el.querySelectorAll("[data-unpub]").forEach((b) => (b.onclick = async () => {
+      try { b.disabled = true; await q(sb.rpc("nm_unpublish", { p_id: b.dataset.unpub })); toast("Back in the waiting area"); refresh(); }
+      catch (e) { b.disabled = false; fail(e); }
+    }));
+    if ($("#nmQr", el)) $("#nmQr", el).onclick = () => playQrModal(ev);
+    const op = $("#onePitch", el);
+    if (op) op.onclick = async () => {
+      if (op.dataset.sure !== "1") { op.dataset.sure = "1"; op.textContent = ev.one_pitch ? "Tap again: back to 2 pitches, up to 36" : "Tap again: tell everyone only 1 pitch, max 18"; return; }
+      try { op.disabled = true; await q(sb.rpc("set_one_pitch", { p_event: ev.id, p_on: !ev.one_pitch })); toast(ev.one_pitch ? "Back to 2 pitches" : "Only 1 pitch this week: max 18"); refresh(); }
+      catch (e) { op.disabled = false; fail(e); }
+    };
+  }
   // Football Supervisors: only the night's jobs (scan in, head count, who's not in, add someone with a QR to pay).
   // Football Accounts: payments, accounts and settings, for the admin only.
   function supervisors(el, alive) { return footballScreen(el, alive, "night"); }
@@ -2236,9 +2246,11 @@
     const games = allGames.filter((g) => g.day);
     const ev = games.find((g) => eventEnd(g) > now) || [...games].reverse().find((g) => !g.accounts_posted) || null;
     const awaiting = games.filter((g) => !g.accounts_posted && eventEnd(g) <= now);
-    const bookings = ev ? forScreen(await q(sb.from("bookings").select("*").eq("event_id", ev.id).neq("status", "cancelled").order("created_at")), mode) : [];
+    const fetched = ev ? await q(sb.from("bookings").select("*").eq("event_id", ev.id).neq("status", "cancelled").order("created_at")) : [];
+    const bookings = forScreen(fetched, mode);
     if (!alive()) return;
-    el.innerHTML = '<div class="events"><div id="org"></div></div>';
+    el.innerHTML = `<div class="events">${mode === "night" && ev && eventEnd(ev) > now ? '<div id="nmBox"></div>' : ""}<div id="org"></div></div>`;
+    if ($("#nmBox", el)) nmWaitCard($("#nmBox", el), ev, fetched, fs);
     await organiserFootball($("#org", el), ev, bookings, fs, awaiting, games, mode);
   }
   // Non-members: on the night list once approved (tick them in when they turn up); in the accounts only once ticked in.
@@ -3245,6 +3257,7 @@
     try {
       const t = await q(sb.rpc("check_in_details", { p_code: code }));
       const ok = t.status === "booked" && !t.already;
+      const due = Number(t.amount || 0) - Number(t.credit_used || 0), owes = t.status === "booked" && !t.paid && due > 0 && t.charge !== "covered";
       const head = t.status === "pending" ? "Not approved yet, not booked" : t.status === "declined" ? "This booking was declined" : t.status === "waitlist" ? "On the waitlist, not booked" : t.status === "cancelled" ? "This booking was cancelled" : t.already ? "Already checked in" : "Checked in ✓";
       const row = (k, v) => `<div class="list-row"><span class="muted">${k}</span><b style="text-align:right">${v}</b></div>`;
       if (onCheckedIn) onCheckedIn(t);
@@ -3261,8 +3274,17 @@
         ${row("Payment", payStatus(t))}
         <div id="ciSwing"></div>
         ${t.age && t.age < 16 ? row("Under 16", t.parent_ok ? "Parent permission given" : '<span style="color:var(--warn,#e0a030)">No parent permission recorded</span>') : ""}
-        <div class="form-actions"><button class="btn solid block" id="ciNext">${again ? "Scan the next ticket" : "Done"}</button></div>`, (m) => {
+        ${owes ? `<p class="note" style="margin-top:12px"><b>${money(due)} to pay.</b> Show them a QR to pay by card on their phone, or take cash.</p>
+          <div class="row" style="gap:8px">${t.pitch_link ? '<button class="btn solid" id="ciQr" style="flex:1">Pay by card: show QR</button>' : ""}<button class="btn" id="ciCash" style="flex:1">Took ${money(due)} cash</button></div>` : ""}
+        <div class="form-actions"><button class="btn ${owes ? "" : "solid "}block" id="ciNext">${again ? "Scan the next ticket" : "Done"}</button></div>`, (m) => {
         $("#ciNext", m).onclick = () => { closeModal(); if (again) scanTicket(checkIn); };
+        if ($("#ciQr", m)) $("#ciQr", m).onclick = async () => {
+          try { const [b] = await q(sb.from("bookings").select("*").eq("id", t.id)); const [ev] = await q(sb.from("events").select("*").eq("id", t.event_id)); guestLinkModal(ev, b); } catch (e) { fail(e); }
+        };
+        if ($("#ciCash", m)) $("#ciCash", m).onclick = async () => {
+          try { $("#ciCash", m).disabled = true; await q(sb.rpc("take_cash", { p_id: t.id })); toast(`${money(due)} cash recorded`); closeModal(); if (onCheckedIn) onCheckedIn({ ...t, paid: true }); if (again) scanTicket(checkIn); else refresh(); }
+          catch (e) { $("#ciCash", m).disabled = false; fail(e); }
+        };
         if (t.status === "booked") swingAdmit(code, $("#ciSwing", m));
       });
     } catch (e) { fail(e); if (again) setTimeout(() => scanTicket(checkIn), 1200); }
@@ -3342,58 +3364,88 @@
   // ---------- SUPERVISOR TOOLS ----------
   // Members chosen to supervise an event: their team, the other supervisors, and scanning at that event only.
   // It disappears at 4am the morning after the event.
-  async function supervising(el, alive) {
+  async function supervising(el, alive, pickId) {
+    if (!me) return needSignIn(el, "supervise events");
     loading(el);
     await loadMe();
+    const door = isDoor();
+    // Organisers and admins see every event coming up; members see the events they're supervising.
+    const mine = (me?.sup || []).filter((x) => x.events && x.events.kind !== "football");
+    let evs = mine.map((x) => x.events);
+    if (door) evs = (await q(sb.from("events").select("*").eq("kind", "event").not("day", "is", null).gte("day", dayKey(new Date(Date.now() - 864e5))).order("day").limit(20)))
+      .filter((e) => !e.group_id && !e.link);
+    evs = evs.filter((e) => e && !e.group_id && !e.link).sort((a, b) => eventStart(a) - eventStart(b));
     if (!alive()) return;
-    const mine = (me?.sup || []).sort((a, b) => eventStart(a.events) - eventStart(b.events));
-    if (!mine.length) { el.innerHTML = `<div class="empty"><h2>Supervisor tools</h2><p class="muted">You're not supervising an event at the moment. When the admin puts you in a team, the event shows here, and your access ends the morning after it.</p></div>`; return; }
-    const ids = mine.map((x) => x.event_id);
-    const all = await q(sb.from("event_supervisors").select("event_id,user_id,role,profiles(name)").in("event_id", ids)).catch(() => []);
+    if (!evs.length) { el.innerHTML = `<div class="empty"><h2>Event Supervisors</h2><p class="muted">${door ? "No events coming up." : "You're not supervising an event at the moment. When the admin puts you in a team, the event shows here, and your access ends the morning after it."}</p>${(me?.sup || []).some((x) => x.events?.kind === "football") || door ? '<button class="btn solid" data-go="supervisors" style="margin-top:16px">Open Football Supervisors</button>' : ""}</div>`; return; }
+    const ev = evs.find((e) => e.id === pickId) || evs[0];
+    const myRole = mine.find((x) => x.event_id === ev.id || x.events?.id === ev.id)?.role;
+    const [list, team] = await Promise.all([q(sb.rpc("event_door_list", { p_event: ev.id })).catch((e) => { throw new Error(/event_door_list/.test(e.message) ? "Ask the admin to run add-tidy-up.sql in Supabase." : e.message); }),
+      q(sb.from("event_supervisors").select("event_id,user_id,role,profiles(name)").eq("event_id", ev.id)).catch(() => [])]);
     if (!alive()) return;
-    el.innerHTML = `<div class="pad" style="padding-top:24px"><h1>Supervisor tools</h1>
-      <p class="muted">Thank you for helping run our events. Scan tickets at the door, and see who's here and who's still to come.</p>
-      ${mine.map((x) => { const ev = x.events, team = all.filter((s) => s.event_id === ev.id), roles = supRoles(ev);
-        const nameRow = (s) => `<b>${esc(s.profiles?.name || "?")}${s.user_id === me.id ? " (you)" : ""}</b>`;
-        // Tickets to scan: hall and other booked events. Football uses its own screen; chat sign-ups (Quran) have none.
-        const tools = ev.kind === "football" ? '<button class="btn solid block" data-go="supervisors">Open Football Supervisors</button><p class="muted" style="font-size:14px">Scan tickets, tick people in and add people at the pitch, for this game.</p>'
-          : ev.group_id || ev.link ? "" : `<button class="btn solid block" data-scan style="margin-bottom:10px">Scan a ticket's QR code</button>
-          <div class="row"><input data-code placeholder="Or type the code, e.g. AA-7K2QX" style="text-transform:uppercase"><button class="btn small" data-type>Check in</button></div>`;
-        return `<div class="card" style="padding:14px;margin:12px 0"><h2 style="margin:0 0 4px">${esc(ev.title)}</h2>
-          <p class="muted" style="margin:0 0 8px">${ev.weekly ? `Every ${DAYS[parseDay(ev.day).getDay()]} · ${hhmm(ev.time)}` : fmtEvent(ev)}${ev.location ? ` · ${esc(ev.location)}` : ""}</p>
-          <p>Your role: <b>${SUP_ROLES[x.role] || "Supervisor"}</b></p>
-          ${ev.supervisor_blurb ? `<p style="white-space:pre-wrap">${escLinks(ev.supervisor_blurb)}</p>` : ""}
-          <div class="sup-teams">${(roles.length ? roles : [x.role]).map((k) => `<div><small>${SUP_ROLES[k] || "Supervisors"}</small>${team.filter((s) => s.role === k).map(nameRow).join("") || '<span class="muted">No one yet</span>'}</div>`).join("")}</div>
-          <p class="muted" style="font-size:14px">${supStandard(ev) ? "Please come to the pre-event meeting and the post-event debrief. " : ""}${ev.weekly ? "You stay a supervisor until the admin changes it." : "Your access ends at 4am the morning after the event."}</p>
-          ${tools}
-          ${tools && ev.kind !== "football" ? `<div data-list="${ev.id}"></div>` : ""}</div>`; }).join("")}</div>`;
-    el.querySelectorAll("[data-scan]").forEach((b) => (b.onclick = () => scanTicket(checkIn)));
-    el.querySelectorAll("[data-type]").forEach((b) => (b.onclick = () => { const i = b.parentElement.querySelector("[data-code]"), c = i.value.trim(); if (!c) return toast("Type the ticket code"); i.value = ""; checkIn(c); }));
-    // One who's-in list at a time keeps the live updates simple: the soonest event's list.
-    const lists = [...el.querySelectorAll("[data-list]")];
-    if (lists[0]) whosIn(lists[0], lists[0].dataset.list);
-    lists.slice(1).forEach((box) => { box.innerHTML = `<button class="btn small block" data-show="${box.dataset.list}">Show who's in</button>`; });
-    el.querySelectorAll("[data-show]").forEach((b) => (b.onclick = () => whosIn(b.parentElement, b.dataset.show)));
+    const booked = list.filter((b) => b.status === "booked"), n = (l) => l.reduce((t, b) => t + (b.places || 1), 0);
+    const here = booked.filter((b) => b.checked_in), toCome = booked.filter((b) => !b.checked_in);
+    const waiting = list.filter((b) => b.status !== "booked");
+    const due = (b) => Number(b.amount || 0) - Number(b.credit_used || 0);
+    const pay = (b) => b.paid ? `<span class="tag">Paid${b.method ? ` · ${METHOD_NAME[b.method] || b.method}` : ""}${b.cash_by_name ? ` (${esc(b.cash_by_name)})` : ""}</span>` : !(due(b) > 0) ? '<span class="tag">Free</span>' : `<span class="tag warn">Owes ${money(due(b))}</span>`;
+    const row = (b) => `<div class="member-row"><label class="check" style="margin:0"><input type="checkbox" data-here="${b.id}" ${b.checked_in ? "checked" : ""}> <b>${esc(b.name)}</b>${b.places > 1 ? ` (${b.places})` : ""}</label>
+      <div class="muted" style="font-size:14px">${b.age ? `Age ${b.age} · ` : ""}${esc(b.who)}${b.ticket_type ? ` · ${TYPE_NAME[b.ticket_type]}` : ""}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">${pay(b)}${!b.paid && due(b) > 0 ? `${b.pitch_link ? `<button class="btn small" data-qr="${b.id}">Pay QR</button>` : ""}<button class="btn small" data-cash="${b.id}">Took cash</button>` : ""}</div></div>`;
+    el.innerHTML = `<div class="pad" style="padding-top:24px"><h1>Event Supervisors</h1>
+      ${evs.length > 1 ? `<label>Event</label><select id="evPick">${evs.map((e) => `<option value="${e.id}" ${e.id === ev.id ? "selected" : ""}>${esc(e.title)} · ${short(parseDay(e.day))}</option>`).join("")}</select>` : ""}
+      <div class="card" style="padding:14px;margin:12px 0"><h2 style="margin:0 0 4px">${esc(ev.title)}</h2>
+        <p class="muted" style="margin:0 0 8px">${fmtEvent(ev)}${ev.location ? ` · ${esc(ev.location)}` : ""}</p>
+        <div class="stats"><div><span>Here now</span><b>${n(here)}</b></div><div><span>Not in yet</span><b>${n(toCome)}</b></div><div><span>Booked</span><b>${n(booked)}</b></div></div>
+        ${myRole ? `<p>Your role: <b>${SUP_ROLES[myRole] || "Supervisor"}</b></p>` : ""}
+        ${team.length ? `<div class="sup-teams">${[...new Set(team.map((s) => s.role))].map((k) => `<div><small>${SUP_ROLES[k] || "Supervisors"}</small>${team.filter((s) => s.role === k).map((s) => `<b>${esc(s.profiles?.name || "?")}${s.user_id === me.id ? " (you)" : ""}</b>`).join("")}</div>`).join("")}</div>` : ""}
+        ${ev.supervisor_blurb && myRole ? `<details class="info"><summary><b>Your tasks</b></summary><p style="white-space:pre-wrap">${escLinks(ev.supervisor_blurb)}</p></details>` : ""}
+        <button class="btn solid block" id="esScan" style="margin:10px 0">Scan a ticket's QR code</button>
+        <div class="row"><input id="esCode" placeholder="Or type the code, e.g. AA-7K2QX" style="text-transform:uppercase"><button class="btn small" id="esGo">Check in</button></div></div>
+      <h3>Not in yet (${n(toCome)})</h3>${toCome.map(row).join("") || '<p class="muted">Everyone is here.</p>'}
+      <h3>Here (${n(here)})</h3>${here.map(row).join("") || '<p class="muted">No one yet.</p>'}
+      ${waiting.length ? `<details class="info"><summary><b>Waiting for approval or on the waitlist (${waiting.length})</b></summary>${waiting.map((b) => `<div class="muted">${esc(b.name)} · ${b.status === "waitlist" ? "waitlist" : "waiting for approval"}</div>`).join("")}</details>` : ""}
+      <h3>Add someone at the door</h3>
+      <p class="muted">For anyone who didn't book in the app. They're checked in straight away and pay ${money(ev.price)}${ev.player_places != null && ev.audience_price != null ? ` (audience ${money(ev.audience_price)})` : ""} by card on their own phone, or in cash.</p>
+      <div class="grid2"><div style="grid-column:1/-1"><label>Full name</label><input id="dgName"></div>
+        <div><label>Age</label><input id="dgAge" type="number" min="1" max="120" inputmode="numeric"></div>
+        ${ev.player_places != null ? '<div><label>Ticket</label><select id="dgType"><option value="player">Player</option><option value="audience">Audience</option></select></div>' : "<div></div>"}
+        <div style="grid-column:1/-1"><label>Pays by</label><select id="dgMeth"><option value="link">Card: show a QR to pay on their phone</option><option value="cash">Cash</option></select></div></div>
+      <div class="form-actions"><button class="btn solid block" id="dgAdd">Add and check in</button></div>
+      <p class="muted" style="font-size:14px">Cash goes to the ${ev.fund === "family" ? "Family Events" : "Footballing Events"} fund through this event's accounts, and shows as cash in hand on Weekly accounts until it's banked. The app records who took it.</p>
+      ${(me?.sup || []).some((x) => x.events?.kind === "football") || door ? '<button class="btn block" data-go="supervisors" style="margin-top:16px">Open Football Supervisors</button>' : ""}
+    </div>`;
+    const again = () => supervising(el, alive, ev.id);
+    onCheckedIn = () => { if (el.isConnected) again(); };
+    if ($("#evPick", el)) $("#evPick", el).onchange = (e) => supervising(el, alive, e.target.value);
+    $("#esScan", el).onclick = () => scanTicket(checkIn);
+    $("#esGo", el).onclick = () => { const c = $("#esCode", el).value.trim(); if (!c) return toast("Type the ticket code"); $("#esCode", el).value = ""; checkIn(c); };
+    el.querySelectorAll("[data-here]").forEach((c) => (c.onchange = async () => {
+      try { await q(sb.rpc("set_here", { p_id: c.dataset.here, p_on: c.checked })); toast(c.checked ? "Checked in" : "Unticked"); again(); } catch (e) { c.checked = !c.checked; fail(e); }
+    }));
+    el.querySelectorAll("[data-cash]").forEach((b) => (b.onclick = async () => {
+      const r = list.find((x) => x.id === b.dataset.cash);
+      if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = `Tap again: took ${money(due(r))}`; return; }
+      try { b.disabled = true; await q(sb.rpc("take_cash", { p_id: r.id })); toast(`${money(due(r))} cash recorded`); again(); } catch (e) { b.disabled = false; fail(e); }
+    }));
+    el.querySelectorAll("[data-qr]").forEach((b) => (b.onclick = async () => {
+      try { const [row] = await q(sb.from("bookings").select("*").eq("id", b.dataset.qr)); guestLinkModal(ev, row); } catch (e) { fail(e); }
+    }));
+    $("#dgAdd", el).onclick = async () => {
+      const name = $("#dgName", el).value.trim(), age = Number($("#dgAge", el).value) || null, meth = $("#dgMeth", el).value;
+      if (name.length < 2) return toast("Type their full name");
+      try {
+        $("#dgAdd", el).disabled = true;
+        const b = await q(sb.rpc("add_door_guest", { p_event: ev.id, p_name: name, p_age: age, p_type: $("#dgType", el)?.value || "player", p_method: meth }));
+        toast(meth === "cash" ? `${name} added, cash recorded` : `${name} added`);
+        if (b.pitch_link && !b.paid) guestLinkModal(ev, b);
+        again();
+      } catch (e) { $("#dgAdd", el).disabled = false; fail(e); }
+    };
   }
 
   // ---------- ORGANISER TOOLS ----------
-  // What organisers see in Organiser tools: scanning and who's in.
-  async function doorTools(el) {
-    loading(el);
-    const evs = await q(sb.from("events").select("*").gte("day", dayKey(today())).order("day").limit(10));
-    const soon = evs.sort((a, b) => eventStart(a) - eventStart(b));
-    el.innerHTML = `<div class="pad" style="padding-top:24px"><h2>Check someone in</h2>
-      <button class="btn solid block" id="ciScan" style="margin-bottom:10px">Scan a ticket's QR code</button>
-      <div class="row"><input id="ci" placeholder="Or type the code, e.g. AA-7K2QX" style="text-transform:uppercase"><button class="btn small" id="ciGo">Check in</button></div>
-      ${soon.length ? `<label>Show who's in for</label><select id="ciEv">${soon.map((e) => `<option value="${e.id}">${esc(e.title)} · ${short(parseDay(e.day))}</option>`).join("")}</select><div id="ciList"></div>` : '<p class="muted">No events coming up.</p>'}
-      <p class="muted">For Friday football, use Football Supervisors to tick people in and add people at the pitch.</p></div>`;
-    $("#ciGo", el).onclick = () => { const c = $("#ci", el).value.trim(); if (!c) return toast("Type the ticket code"); $("#ci", el).value = ""; checkIn(c); };
-    $("#ciScan", el).onclick = () => scanTicket(checkIn);
-    if (soon.length) { const pick = () => whosIn($("#ciList", el), $("#ciEv", el).value); $("#ciEv", el).onchange = pick; pick(); }
-  }
   async function admin(el, alive, openId, view = "events") {
     if (!isDoor()) { el.innerHTML = '<div class="empty"><h2>Organisers only</h2></div>'; return; }
-    if (!isAdmin()) return doorTools(el);
+    if (!isAdmin()) return go("supervising");
     loading(el);
     await loadRace().catch(() => {}); // for the race settings on events
     const [evs, bks, guests, members, fs] = await Promise.all([
