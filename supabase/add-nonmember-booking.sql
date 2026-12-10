@@ -198,3 +198,17 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.football_roster(uuid, text) from public;
 grant execute on function public.football_roster(uuid, text) to anon, authenticated;
+
+-- Admin: no second pitch could be hired. Shows "Only 1 pitch this week, max 18" on the Football and
+-- booking pages, and caps the game at 18 places (pressing it again undoes it, back to 36).
+alter table public.events add column if not exists one_pitch boolean not null default false;
+create or replace function public.set_one_pitch(p_event uuid, p_on boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Only the admin can set the number of pitches.'; end if;
+  update events set one_pitch = coalesce(p_on, false), capacity = case when coalesce(p_on, false) then 18 else 36 end
+   where id = p_event and kind = 'football';
+  if not found then raise exception 'That game no longer exists.'; end if;
+end $$;
+revoke execute on function public.set_one_pitch(uuid, boolean) from public, anon;
+grant execute on function public.set_one_pitch(uuid, boolean) to authenticated;

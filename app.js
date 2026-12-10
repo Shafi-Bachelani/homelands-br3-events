@@ -1704,7 +1704,8 @@
         <div class="form-actions"><button class="btn solid block" id="nmGo">Book · ${P$} at the pitch if allocated</button></div></div>`;
     }
     el.innerHTML = `<div class="events"><div class="card fb"><h2>${esc(ev.title)}</h2><p class="muted">${fmtEvent(ev)} · ${esc(ev.location)}</p>
-        <p class="muted">6-a-side at Goals, Beckenham, Elmers End Road, BR3 4EJ. Get together at ${hhmm(ev.time)} next to Pitch 1. Players must be 16 or over.</p></div>
+        <p class="muted">6-a-side at Goals, Beckenham, Elmers End Road, BR3 4EJ. Get together at ${hhmm(ev.time)} next to Pitch 1. Players must be 16 or over.</p>
+        ${ev.one_pitch ? '<p class="note"><b>Only 1 pitch this week, so a maximum of 18 players.</b></p>' : ""}</div>
       ${you}
       ${mine && mine.status === "nm_wait" ? `<div class="card fb">${NM_RULES(ev)}</div>` : ""}
       <div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${list.length} on the list</span></div>
@@ -1805,6 +1806,7 @@
       top = `<div class="card fb">
         <div class="row" style="justify-content:space-between;flex-wrap:wrap"><h2>${esc(ev.title)}</h2><span class="tag">${PH[phase]}</span></div>
         <p class="muted">${fmtEvent(ev)} · ${esc(ev.location)}</p>
+        ${ev.one_pitch ? '<p class="note"><b>Only 1 pitch this week, so a maximum of 18 players.</b></p>' : ""}
         <div class="steps">${steps.map(([t, x, d, p]) => `<div class="${phase === p ? "now" : ""}"><b>${t} · ${d.getDate()} ${MONTHS[d.getMonth()]}</b>${x}</div>`).join("")}</div>
       </div>`;
 
@@ -1869,7 +1871,8 @@
         ${nmWait.map((b) => `<label class="check"><input type="checkbox" data-pick="${b.id}" ${b.nm_pick ? "checked" : ""}> <span><b>${esc(b.display_name)}</b> <span class="muted" style="font-size:13px">· booked ${new Date(b.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span></span></label>`).join("") || '<p class="muted">No one is waiting.</p>'}
         ${nmWait.length ? `<div class="form-actions"><button class="btn solid block" id="nmPub">Publish updated roster${nmWait.some((b) => b.nm_pick) ? ` (${nmWait.filter((b) => b.nm_pick).length} ticked)` : ""}</button></div>` : ""}
         ${standby.length ? `<p class="muted">Published on the roster: ${standby.map((b) => `${esc(b.display_name)} <button class="btn small" data-unpub="${b.id}" style="padding:2px 8px">Back to waiting</button>`).join(" · ")}</p>` : ""}
-        <button class="btn block" id="nmQr">QR code for non-members</button></div>` : "";
+        <div class="form-actions" style="display:grid;gap:10px"><button class="btn block" id="onePitch">${ev.one_pitch ? "Undo: we have 2 pitches after all" : "Can't hire a second pitch: only 1 pitch this week (max 18)"}</button>
+        <button class="btn block" id="nmQr">QR code for non-members</button></div></div>` : "";
       players = `${nmCard}<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${bookings.length} booked · ${paidCount} paid${standby.length ? ` · ${standby.length} not members` : ""}</span></div>
         <p class="muted">Listed in order of payment: paid members first, in the order they paid, then unpaid members, then anyone who isn't a member and has been allocated a spot (they pay at the pitch). If someone drops out or is removed for not paying, everyone below moves up a place. Places 1 to ${PITCH} are guaranteed play if you arrive on time.</p>
         <ol class="players">${[...bookings, ...standby].map((b, i) => `<li value="${i + 1}"><span>${esc(b.display_name)}${b.user_id === me.id || b.booked_by === me.id ? " ★" : ""}</span>${b.charge === "covered" || b.charge === "kitty" ? '<span class="tag gold">Kitty</span>' : ""}${b.status === "standby" ? '<span class="tag">Not a member · pays at pitch</span>' : b.paid ? '<span class="tag">Paid</span>' : '<span class="tag warn">Unpaid</span>'}${b.checked_in ? '<span class="tag">Here</span>' : ""}</li>`).join("") || '<li class="muted">No one has booked yet.</li>'}</ol>
@@ -1904,6 +1907,12 @@
       catch (e) { b.disabled = false; fail(e); }
     }));
     if ($("#nmQr", el)) $("#nmQr", el).onclick = () => playQrModal(ev);
+    const op = $("#onePitch", el);
+    if (op) op.onclick = async () => {
+      if (op.dataset.sure !== "1") { op.dataset.sure = "1"; op.textContent = ev.one_pitch ? "Tap again: back to 2 pitches, up to 36" : "Tap again: tell everyone only 1 pitch, max 18"; return; }
+      try { op.disabled = true; await q(sb.rpc("set_one_pitch", { p_event: ev.id, p_on: !ev.one_pitch })); toast(ev.one_pitch ? "Back to 2 pitches" : "Only 1 pitch this week: max 18"); refresh(); }
+      catch (e) { op.disabled = false; fail(e); }
+    };
     el.querySelectorAll('[name="useCr"]').forEach((r) => (r.onchange = () => { useCredit = r.value === "1"; const ok = $("#riskOk", el)?.checked; refresh().then(() => { const c = $("#riskOk", view); if (c && ok) c.checked = true; }); }));
     const af = $("#addFriend", el);
     if (af) af.onclick = () => modal(`<h2>Add a friend</h2>
