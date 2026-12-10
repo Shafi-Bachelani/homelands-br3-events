@@ -1337,6 +1337,7 @@
             ${"fund_cover" in e ? `<div style="grid-column:1/-1"><label>Footballers' price: £ drawn from the Footballing Events fund off their own player ticket (e.g. 5 turns £6 into £1; 0 = none)</label><input data-f="fund_cover" type="number" min="0" step="0.5" value="${Number(e.fund_cover || 0)}">
               <p class="muted" style="font-size:14px;margin-top:4px">Only footballing members who have paid for and turned up to a football game in the app get it, and only while the event is linked to the Footballing Events fund.</p></div>` : ""}
             <div style="grid-column:1/-1"><label>Details</label><textarea data-f="details" rows="6">${esc(e.details || "")}</textarea></div>
+            ${"how_it_works" in e ? `<div style="grid-column:1/-1"><label>How it works (shown under Learn more on the Events tab)</label><textarea data-f="how_it_works" rows="5">${esc(e.how_it_works || "")}</textarea></div>` : ""}
             ${"apply_form" in e ? `<div style="grid-column:1/-1"><label>Application form link (Jotform; when set, non-members apply and wait for approval)</label><input data-f="apply_form" type="url" value="${esc(e.apply_form || "")}" placeholder="https://form.jotform.com/…"></div>
             <div><label>Player places (empty = one kind of ticket)</label><input data-f="player_places" type="number" min="1" value="${e.player_places ?? ""}"></div><div><label>Audience places</label><input data-f="audience_places" type="number" min="0" value="${e.audience_places ?? ""}"></div>
             <div><label>Audience price (£)</label><input data-f="audience_price" type="number" min="0" step="0.5" value="${e.audience_price ?? ""}"></div><div></div>` : ""}
@@ -1389,7 +1390,7 @@
     // "Run this again": fill Add an event from an earlier event. Everything carries over except the date and venue,
     // including the settings that only show when editing (picture, application form, ticket types, before the day, supervisors).
     let copyFrom = null;
-    const COPY_KEEP = ["image", "apply_form", "vet_questions", "swing_room", "player_places", "audience_places", "audience_price", "pre_info", "video_url", "fund_cover", "supervisor_blurb", "sup_door", "sup_crowd", "sup_run",
+    const COPY_KEEP = ["image", "apply_form", "vet_questions", "swing_room", "player_places", "audience_places", "audience_price", "pre_info", "how_it_works", "video_url", "fund_cover", "supervisor_blurb", "sup_door", "sup_crowd", "sup_run",
       "race_mode", "race_home_name", "race_home_lat", "race_home_lng", "race_area_miles", "race_radius_m", "race_speed_cap", "race_finish_name", "race_finish_lat", "race_finish_lng"];
     function startCopy(id) {
       const src = evs.find((x) => x.id === id);
@@ -1463,6 +1464,7 @@
       const upd = { title: f("title").trim(), location: f("location").trim(), details: f("details").trim(), day: f("day") || null, time: f("time"), price: Number(f("price")) || 0, capacity: Number(f("capacity")) || 1, access: f("access"), link: f("link").trim() || null };
       if (!$('[data-f="fund"]', box).disabled) upd.fund = f("fund");
       if ($('[data-f="race_mode"]', box)) upd.race_mode = f("race_mode") || null;
+      if ($('[data-f="how_it_works"]', box)) upd.how_it_works = f("how_it_works").trim() || null;
       if ($('[data-f="fund_cover"]', box)) {
         upd.fund_cover = Math.max(0, Number(f("fund_cover")) || 0);
         if (upd.fund_cover > upd.price) return toast("The footballers' discount can't be more than the price");

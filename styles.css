@@ -432,7 +432,7 @@ label.check.risk { font-weight: 700; margin: 4px 0 10px; }
 .wwd-sub { font-size: 13px; margin: 4px 0 0; line-height: 1.4; }
 .wwd-hits { min-height: 15px; font-size: 11.5px; font-weight: 700; color: var(--green); margin-top: -3px; }
 .hits-box { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--green-soft); }
-.hits-n { margin: 0 0 10px; }
+.hits-n { margin: 10px 0 0; }
 .hits-box .btn + .btn { margin-top: 8px; }
 .hits-on { border-color: var(--green); color: var(--green); font-weight: 700; }
 .hits-msg { display: block; margin: 10px auto 0; }

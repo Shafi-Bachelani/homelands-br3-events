@@ -302,14 +302,14 @@
     const total = rows.reduce((t, r) => t + r.live, 0), wk = rows.reduce((t, r) => t + r.week, 0), mo = rows.reduce((t, r) => t + r.month, 0);
     const when = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
     el.innerHTML = `<div class="events">${anTabs("hits")}<div class="card fb"><h2>Events hits</h2>
-      <p class="muted">How many members have tapped <b>I'm in</b> on each kind of event in "Tell us what you want us to do". One vote per person. Once an event of that kind has been run, its count starts again from zero.</p>
+      <p class="muted">How many members have tapped <b>Send my support</b> on each kind of event in "Tell us what you want us to do". One per person. Once an event of that kind has been run, its count starts again from zero.</p>
       <div class="stats"><div><span>Past week</span><b>${n(wk)}</b></div><div><span>Past month</span><b>${n(mo)}</b></div><div><span>All waiting</span><b>${n(total)}</b></div></div>
       ${rows.length ? `<div class="scroll"><table class="vc-t"><tr><th>Event</th><th class="amt">Past week</th><th class="amt">Past month</th><th class="amt">Since last run</th></tr>
         ${rows.map((r, i) => `<tr class="hits-row" data-hrow="${i}"><td><b>${esc(r.title || r.kind_key)}</b><br><span class="muted" style="font-size:12px">${r.last_run ? `Last run ${when(r.last_run)}` : "Not run yet"}${r.live ? " · tap to see who" : ""}</span></td>
           <td class="amt">${n(r.week)}</td><td class="amt">${n(r.month)}</td><td class="amt"><b>${n(r.live)}</b></td></tr>
           <tr class="hits-who" data-hwho="${i}" hidden><td colspan="4">${r.voters.map((v) => `${esc(v.name)} <span class="muted">(${esc(short(new Date(v.at)))})</span>`).join(", ")}</td></tr>`).join("")}</table></div>`
         : '<p class="muted">No events yet.</p>'}
-      <p class="muted" style="font-size:13px">"Since last run" is everyone who's said they're in and is still waiting. When you set a date for one of these, they each get a phone notification to book.</p>
+      <p class="muted" style="font-size:13px">"Since last run" is everyone who's sent support and is still waiting. When you set a date for one of these, they each get a phone notification to book.</p>
     </div></div>`;
     anWire(el);
     el.querySelectorAll("[data-hrow]").forEach((tr) => (tr.onclick = () => { const w = el.querySelector(`[data-hwho="${tr.dataset.hrow}"]`); if (w && rows[tr.dataset.hrow].live) w.hidden = !w.hidden; }));
@@ -659,7 +659,8 @@
   let wwdTypes = [];
   function whatWeDo(list) {
     const now = new Date(), types = {};
-    list.forEach((ev) => { const k = typeKey(ev); if (k) (types[k] ||= []).push(ev); });
+    // Football has its own tab, so it isn't in this row (Shafi, 10 Dec).
+    list.forEach((ev) => { const k = ev.kind === "football" ? "" : typeKey(ev); if (k) (types[k] ||= []).push(ev); });
     wwdTypes = Object.values(types).map((evs) => {
       const next = evs.filter((e) => e.day && eventEnd(e) >= now).sort((a, b) => eventStart(a) - eventStart(b))[0];
       const past = evs.filter((e) => e.day && eventEnd(e) < now).sort((a, b) => eventStart(b) - eventStart(a));
@@ -671,17 +672,21 @@
       return { evs, show, next, past, title, when, soon: !!(next || show.weekly), at: next ? eventStart(next) : past[0] ? -eventStart(past[0]) : 0 };
     });
     if (wwdTypes.length < 2) return "";
-    // Things coming up first (soonest first), then things we've done before (most recent first), then ones still to be dated.
-    wwdTypes.sort((a, b) => b.soon - a.soon || (a.at === 0) - (b.at === 0) || a.at - b.at);
+    // Shafi's order from the left: Quran, Speed Chess, The Big Debate, Games Night. Anything else after those:
+    // things coming up first (soonest first), then things we've done before (most recent first), then ones still to be dated.
+    const first = (t) => { const x = (t.show.group_id || "") + " " + t.title.toLowerCase(); const i = WWD_ORDER.findIndex((w) => x.includes(w)); return i < 0 ? 99 : i; };
+    wwdTypes.sort((a, b) => first(a) - first(b) || b.soon - a.soon || (a.at === 0) - (b.at === 0) || a.at - b.at);
     return `<section class="wwd"><div class="wwd-top"><h2>Tell us what you want us to do</h2></div>
-      <p class="muted wwd-sub">Tap an event and say <b>I'm in</b>. The more people in, the sooner we put it on. Swipe for more →</p>
+      <p class="muted wwd-sub">Tap an event and <b>send your support</b>. The more support, the sooner we put it on. Swipe for more →</p>
       <div class="wwd-row">${wwdTypes.map((t, i) => { const pic = picOf(t.show);
         return `<button class="wwd-tile" data-wwd="${i}">${pic ? `<img src="${esc(pic)}" alt="">` : `<span class="wwd-ph">${esc(t.title.slice(0, 1))}</span>`}<b>${esc(t.title)}</b>${t.soon ? '<i class="wwd-dot" title="Coming up"></i>' : ""}<span class="wwd-hits" data-hits="${i}">${hitsTag(t)}</span></button>`; }).join("")}</div></section>`;
   }
   // "I'm in" votes (add-event-hits.sql): one per approved member per kind of event, counted again from zero
   // once an event of that kind has been run. Weekly things (football, Quran) don't have it.
+  const WWD_ORDER = ["quran", "chess", "debate", "games night"];
   let hits = [];
-  const votable = (t) => t.show.kind === "event" && !t.show.weekly && !t.show.group_id;
+  const votable = (t) => t.show.kind === "event";
+  const howOf = (t) => [t.show, ...t.evs].map((e) => e.how_it_works).find((x) => x && x.trim()) || "";
   const hitOf = (t) => (votable(t) && hits.find((h) => t.evs.some((e) => h.ids.includes(e.id)))) || { n: 0, mine: false, ids: [] };
   const hitsTag = (t) => { const h = hitOf(t); return h.n ? `🙋 ${h.n}${h.mine ? " ✓" : ""}` : ""; };
   async function loadHits(el) {
@@ -691,41 +696,64 @@
     el.querySelectorAll("[data-hits]").forEach((s) => { const t = wwdTypes[s.dataset.hits]; if (t) s.textContent = hitsTag(t); });
   }
   // Tapping a kind of event: what it's about, when it's next on, and when we last held it.
+  // Tapping a kind of event, top to bottom: its name, Send my support, Learn more, then the picture and when it's on.
+  function supportBox(t, book) {
+    const h = hitOf(t);
+    if (!votable(t)) return "";
+    return `<div class="hits-box">
+        ${!me ? `<button class="btn ${book ? "" : "solid "}block" data-go="account">Sign in to send your support</button>`
+          : pending() ? "<p class=\"muted\">You can send your support once your membership is approved.</p>"
+          : h.mine ? '<button class="btn block hits-on" data-in="0">✓ Support sent · tap to take it back</button>'
+          : `<button class="btn ${book ? "" : "solid "}block" data-in="1">🙋 Send my support</button>`}
+        <p class="hits-n">${h.n ? `🙋 <b>${h.n} ${h.n === 1 ? "person has" : "people have"} sent support</b>${h.mine ? ", including you" : ""}` : "Nobody has sent support yet. Be the first!"}</p></div>`;
+  }
+  function wireSupport(m, t, reopen, root) {
+    m.querySelectorAll("[data-in]").forEach((btn) => (btn.onclick = async () => {
+      const on = btn.dataset.in === "1", h = hitOf(t);
+      btn.disabled = true;
+      try {
+        const n = await q(sb.rpc("event_im_in", { p_event: t.show.id, p_in: on }));
+        const row = hits.find((x) => x === h) || (hits.push({ ids: t.evs.map((x) => x.id) }), hits[hits.length - 1]);
+        Object.assign(row, { n, mine: on });
+        if (root) root.querySelectorAll("[data-hits]").forEach((s) => { const w = wwdTypes[s.dataset.hits]; if (w) s.textContent = hitsTag(w); });
+        toast(on ? "Thanks for your support! We'll let you know when it's on." : "Support taken back");
+        reopen();
+      } catch (err) { btn.disabled = false; fail(err); }
+    }));
+    m.querySelectorAll("[data-go]").forEach((x) => (x.onclick = () => { closeModal(); go(x.dataset.go); }));
+  }
   function typeSheet(t, openEvent, root) {
-    const pic = picOf(t.show), main = t.next || t.show, h = hitOf(t), canVote = votable(t);
+    const pic = picOf(t.show), main = t.next || t.show;
     const pastList = t.past.slice(0, 5).map((e) => short(parseDay(e.day))).join(" · ");
     const book = t.next || t.show.weekly;
-    const vote = !canVote ? "" : `<div class="hits-box">
-        <p class="hits-n">${h.n ? `🙋 <b>${h.n} ${h.n === 1 ? "person is" : "people are"} in</b>${h.mine ? ", including you" : ""}` : "Nobody has said they're in yet. Be the first!"}</p>
-        ${!me ? `<button class="btn ${book ? "" : "solid "}block" data-go="account">Sign in to say you're in</button>`
-          : pending() ? "<p class=\"muted\">You can say you're in once your membership is approved.</p>"
-          : h.mine ? '<button class="btn block hits-on" id="tIn" data-in="0">✓ You\'re in · tap to take it back</button>'
-          : `<button class="btn ${book ? "" : "solid "}block" id="tIn" data-in="1">🙋 I'm in</button>`}
-        ${me && !pending() && !t.next ? '<button class="btn small hits-msg" id="tMsg">💬 Send Shafi a message too</button>' : ""}</div>`;
-    modal(`<button class="close" aria-label="Close">×</button>${pic ? `<img class="event-pic modal-pic" src="${esc(pic)}" alt="">` : ""}<h2>${esc(t.title)}</h2>
+    modal(`<button class="close" aria-label="Close">×</button><h2 class="ts-name">${esc(t.title)}</h2>
+      ${supportBox(t, book)}
+      <div class="form-actions"><button class="btn block" id="tLearn">📖 Learn more</button>
+        ${book ? '<button class="btn solid block" id="tOpen">See the next one and book</button>' : ""}</div>
+      ${pic ? `<img class="event-pic modal-pic" src="${esc(pic)}" alt="">` : ""}
       <div class="pills"><span class="tag ${t.soon ? "gold" : ""}">${t.when}</span></div>
-      <p style="line-height:1.5;white-space:pre-wrap;max-height:40vh;overflow:auto">${escLinks(t.show.details || "")}</p>
       ${pastList && !t.show.weekly ? `<p class="muted" style="font-size:14px">Held before: ${pastList}</p>` : ""}
-      ${book ? '<div class="form-actions"><button class="btn solid block" id="tOpen">See the next one and book</button></div>' : ""}
-      ${vote}
+      ${me && !pending() && !t.next ? '<button class="btn small hits-msg" id="tMsg">💬 Add a message to Shafi</button>' : ""}
       ${canCopy(main) ? '<div class="form-actions"><button class="btn block" id="tAgain">Run this again (new date)</button></div>' : ""}`, (m) => {
+      wireSupport(m, t, () => typeSheet(t, openEvent, root), root);
+      $("#tLearn", m).onclick = () => learnSheet(t, openEvent, root);
       if ($("#tOpen", m)) $("#tOpen", m).onclick = () => openEvent(main);
       if ($("#tMsg", m)) $("#tMsg", m).onclick = () => supportSheet(t);
-      if ($("#tIn", m)) $("#tIn", m).onclick = async (e) => {
-        const on = e.target.dataset.in === "1";
-        e.target.disabled = true;
-        try {
-          const n = await q(sb.rpc("event_im_in", { p_event: t.show.id, p_in: on }));
-          const row = hits.find((x) => x === h) || (hits.push({ ids: t.evs.map((x) => x.id) }), hits[hits.length - 1]);
-          Object.assign(row, { n, mine: on });
-          if (root) root.querySelectorAll("[data-hits]").forEach((s) => { const w = wwdTypes[s.dataset.hits]; if (w) s.textContent = hitsTag(w); });
-          toast(on ? "You're in! We'll let you know when it's on." : "Taken back");
-          typeSheet(t, openEvent, root);
-        } catch (err) { e.target.disabled = false; fail(err); }
-      };
       if ($("#tAgain", m)) $("#tAgain", m).onclick = () => { closeModal(); go("admin:copy~" + main.id); };
-      m.querySelectorAll("[data-go]").forEach((x) => (x.onclick = () => { closeModal(); go(x.dataset.go); }));
       m.querySelectorAll("[data-close]").forEach((x) => (x.onclick = closeModal));
+    });
+  }
+  // Learn more: the blurb and how it works (saved on the event, add-event-hits.sql), with Send my support again.
+  function learnSheet(t, openEvent, root) {
+    const how = howOf(t), book = t.next || t.show.weekly;
+    modal(`<button class="close" aria-label="Close">×</button><h2>${esc(t.title)}</h2>
+      <p style="line-height:1.5;white-space:pre-wrap">${escLinks(t.show.details || "")}</p>
+      ${how ? `<h3>How it works</h3><p style="line-height:1.5;white-space:pre-wrap">${escLinks(how)}</p>` : ""}
+      ${supportBox(t, book)}
+      <div class="form-actions">${book ? '<button class="btn solid block" id="lOpen">See the next one and book</button>' : ""}<button class="btn block" id="lBack">Back</button></div>`, (m) => {
+      wireSupport(m, t, () => learnSheet(t, openEvent, root), root);
+      if ($("#lOpen", m)) $("#lOpen", m).onclick = () => openEvent(t.next || t.show);
+      $("#lBack", m).onclick = () => typeSheet(t, openEvent, root);
     });
   }
   // Not on yet: no applying, but members can ask Shafi to put it on sooner (add-event-support.sql).
