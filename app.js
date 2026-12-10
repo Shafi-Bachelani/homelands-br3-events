@@ -205,9 +205,15 @@
   // any name it uses is looked up here, so it works like the code was still in this file.
   let staffP = null;
   const loadStaff = () => staffP || (staffP = new Promise((ok, no) => { const s = document.createElement("script"); s.src = "staff.js"; s.onload = ok; s.onerror = () => { staffP = null; no(new Error("Couldn't load the organiser screens. Check your connection.")); }; document.head.appendChild(s); }));
-  const __peek = (__n) => eval(__n), __put = (__n, __v) => eval(__n + " = __v"), __known = new Set();
+  const __peek = (__n) => eval(__n), __put = (__n, __v) => eval(__n + " = __v"), __known = new Set(), __global = new Set();
   window.BR3S = new Proxy({}, {
-    has(t, k) { if (typeof k !== "string") return false; if (__known.has(k)) return true; try { __peek(k); __known.add(k); return true; } catch { return false; } },
+    // Names that are only browser globals (fetch, setTimeout, confirm...) are left to the browser, so they're
+    // called normally. A name in this file wins over a browser global of the same name.
+    has(t, k) {
+      if (typeof k !== "string" || __global.has(k)) return false;
+      if (__known.has(k)) return true;
+      try { const v = __peek(k); if (k in window && window[k] === v) { __global.add(k); return false; } __known.add(k); return true; } catch { return false; }
+    },
     get(t, k) { return typeof k === "string" ? __peek(k) : undefined; },
     set(t, k, v) { __put(k, v); return true; },
   });

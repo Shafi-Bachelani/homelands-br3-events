@@ -1039,7 +1039,7 @@
         <div id="ciSwing"></div>
         ${t.age && t.age < 16 ? row("Under 16", t.parent_ok ? "Parent permission given" : '<span style="color:var(--warn,#e0a030)">No parent permission recorded</span>') : ""}
         ${owes ? `<p class="note" style="margin-top:12px"><b>${money(due)} to pay.</b> Show them a QR to pay by card on their phone, or take cash.</p>
-          <div class="row" style="gap:8px">${t.pitch_link ? '<button class="btn solid" id="ciQr" style="flex:1">Pay by card: show QR</button>' : ""}<button class="btn" id="ciCash" style="flex:1">Took ${money(due)} cash</button></div>` : ""}
+          <div style="display:grid;gap:8px">${t.pitch_link ? '<button class="btn solid block" id="ciQr">Pay by card: show QR</button>' : ""}<button class="btn block" id="ciCash">Took ${money(due)} cash</button></div>` : ""}
         <div class="form-actions"><button class="btn ${owes ? "" : "solid "}block" id="ciNext">${again ? "Scan the next ticket" : "Done"}</button></div>`, (m) => {
         $("#ciNext", m).onclick = () => { closeModal(); if (again) scanTicket(checkIn); };
         if ($("#ciQr", m)) $("#ciQr", m).onclick = async () => {
