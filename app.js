@@ -12,7 +12,7 @@
 
   // ---------- small things kept on this device ----------
   const STORE_KEY = "community-app-v1";
-  const state = Object.assign({ likes: {}, reactions: {}, requests: [], messages: [], seenNotes: 0, guestTickets: [] }, load());
+  const state = Object.assign({ likes: {}, reactions: {}, requests: [], seenNotes: 0, guestTickets: [] }, load());
   function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } }
   function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {} }
 
@@ -200,8 +200,8 @@
   // The race screens (race.js) load only when a race is opened, so nobody else downloads them.
   let raceP = null;
   const loadRace = () => raceP || (raceP = new Promise((ok, no) => { const s = document.createElement("script"); s.src = "race.js"; s.onload = ok; s.onerror = () => { raceP = null; no(new Error("Couldn't load the race screens. Check your connection.")); }; document.head.appendChild(s); }));
-  const ROUTES = { race: async (el, alive, arg) => { await loadRace(); return window.RACE.screen(el, alive, arg); }, about, home: about, events, groups, grouplist, accounts, chat, schedule, more, services, counselling, messages, notifications, account, football, admin, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink, visitors, play };
-  const PARENT = { race: "events", grouplist: "groups", accounts: "groups", chat: "groups", services: "more", counselling: "more", football: "events", funds: "more", eventaccounts: "more", weekly: "more", squarecheck: "more", supervisors: "more", supervising: "more", footballadmin: "more", guest: null, ticket: null, play: null, account: null, welcome: "more", join: "more", about: "more", admin: "more", visitors: "more", messages: null, notifications: null };
+  const ROUTES = { race: async (el, alive, arg) => { await loadRace(); return window.RACE.screen(el, alive, arg); }, about, home: about, events, groups, grouplist, accounts, chat, schedule, more, counselling, messages: contact, contact, notifications, account, football, admin, people: (el, alive, arg) => admin(el, alive, arg, "people"), adminaccounts: funds, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink, visitors, play };
+  const PARENT = { race: "events", grouplist: "groups", accounts: "groups", chat: "groups", counselling: "more", people: "more", adminaccounts: "more", contact: null, football: "events", funds: "more", eventaccounts: "more", weekly: "more", squarecheck: "more", supervisors: "more", supervising: "more", footballadmin: "more", guest: null, ticket: null, play: null, account: null, welcome: "more", join: "more", about: "more", admin: "more", visitors: "more", messages: null, notifications: null };
   let lastTab = "events", seq = 0, lastHash = null, lastEvent = "", linkOpen = "";
 
   function go(route) { if (location.hash.slice(1) === route) render(); else location.hash = route; }
@@ -256,6 +256,7 @@
     schedule: "Schedule", leaderboard: "Leaderboard", more: "More", services: "Services", counselling: "Counselling", messages: "Messages", notifications: "Phone notifications", account: "Sign in / my account",
     football: "Friday Football", funds: "Funds & accounts", eventaccounts: "Events accounts", weekly: "Weekly accounts", squarecheck: "Square check", supervisors: "Football Supervisors",
     supervising: "Supervisor tools", footballadmin: "Football Accounts", guest: "Guest page", welcome: "Welcome & agreement", join: "How to join", ticket: "A ticket", play: "Football for non-members", race: "Race", admin: "Admin tools", visitors: "Visitor counter" };
+  Object.assign(PAGE_NAME, { schedule: "My Tickets", contact: "Contact us", people: "Guests and Members", adminaccounts: "Accounts", supervising: "Event Supervisors" });
   const SPANS = [["1", "Today"], ["7", "Past week"], ["30", "Past month"], ["365", "Past year"]];
   const flag = (cc) => (/^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "🌐");
   let countryName = (cc) => cc || "Unknown";
@@ -420,7 +421,7 @@
         ${ios || !android ? `<p><b>iPhone</b></p>${iphoneSteps}` : ""}
         ${android || !ios ? `<p><b>Android</b></p>${androidSteps}` : ""}`)}
       ${step(5, "Turn on notifications", `<p>Open the app from its new icon on your home screen. Tap the bell 🔔 at the top, then <b>Turn on notifications</b>, and tap <b>Allow</b>. You'll then get a buzz for announcements, new events, when football booking opens, and reminders before games you've booked. You choose what you get.</p>${pushState}`)}
-      ${step(6, "You're in", `<p><b>Events</b> is where you book football and other events. <b>Chats</b> is for talking with everyone. <b>Schedule</b> shows your tickets. The bell 🔔 shows your notifications.</p>`)}
+      ${step(6, "You're in", `<p><b>Events</b> is where you book football and other events. <b>Chats</b> is for talking with everyone. <b>My Tickets</b> shows your tickets. The bell 🔔 shows your notifications.</p>`)}
       <h2 style="margin-top:24px">Something not working?</h2>
       <details class="info"><summary><b>No buzz on my iPhone</b></summary><p>Notifications need iOS 16.4 or newer, and only work when you open the app from its home screen icon. Check that a Focus mode (like Personal or Sleep) isn't on: swipe down from the top right corner. Then open Settings, Notifications, Homelands, and make sure Allow Notifications is on.</p></details>
       <details class="info"><summary><b>I can't see Add to Home Screen</b></summary><p>On an iPhone, open the link in Safari rather than in WhatsApp or another app: press and hold the link and choose Open in Safari. On Android, open it in Chrome.</p></details>
@@ -959,13 +960,32 @@
         ${!t.paid && Number(t.amount) > 0 && t.status === "booked" ? `<p class="note">${money(t.amount)} still to pay.</p><button class="btn solid block" data-pay="${esc(t.code)}" data-extra="1">Pay ${money(t.amount)} by card</button>` : ""}
         ${t.status === "pending" && t.apply_form ? `<p class="note">Approval usually takes a day. Come back after 24 hours: tap <b>Applied · Check if approved</b> on the event, on this phone. If you're approved, complete your application by paying ${money(t.amount)}, and your QR ticket appears here. If not, spaces may have been limited: after this preliminary speed chess tournament we will be organising a fuller version, or you can apply again to come as a spectator rather than a participant.</p>
             <p class="muted" style="font-size:14px">Keep your code <b>${esc(t.code)}</b> (a screenshot is fine) in case you change phone.</p>`
-          : t.status === "pending" ? '<p class="note">Thanks, your request has been received. An organiser will check it, and your QR ticket appears here once it\'s approved. Open Schedule on this phone to check.</p>'
+          : t.status === "pending" ? '<p class="note">Thanks, your request has been received. An organiser will check it, and your QR ticket appears here once it\'s approved. Open My Tickets on this phone to check.</p>'
           : t.status === "declined" ? '<p class="note">Sorry, we can\'t offer you a place at this event.</p>'
           : '<p class="muted" style="font-size:14px">Show this at the door. A screenshot works too.</p>'}
-        ${t.status === "booked" ? preBox(t) : ""}`, (m) => { if (["booked", "cancelled"].includes(t.status)) qr($("#qr", m), t.code); });
+        ${t.status === "booked" ? preBox(t) : ""}
+        ${me && !pending() && t.status === "booked" && (t.paid || !(Number(t.amount) > 0)) ? `<div class="form-actions"><button class="btn block" id="tGuest">${ICON.share} Invite a guest</button></div>
+          <p class="muted" style="font-size:14px">Guests pay the full price. If you pay for them, you pay the full price too.</p>` : ""}`, (m) => {
+        if (["booked", "cancelled"].includes(t.status)) qr($("#qr", m), t.code);
+        const gb = $("#tGuest", m);
+        if (gb) gb.onclick = () => inviteGuest(t).catch(fail);
+      });
       // If they paid by card but didn't come back through Square's return link, check with Square now.
       if (!t.paid && Number(t.amount) > 0 && !recheck) payApi({ code: t.code, confirm: true }).then((r) => { if (r.paid) { toast("Payment received, thank you!"); showTicket(t.code, true); } }).catch(() => {});
     } catch (e) { fail(e); }
+  }
+
+  // Invite a guest to an event you've booked and paid for. Events for members and invited guests need a one-use code;
+  // events open to everyone only need the link. Members-only events can't take guests.
+  async function inviteGuest(t) {
+    const [ev] = await q(sb.from("events").select("id,title,access,kind").eq("id", t.event_id));
+    if (ev?.kind === "football") { closeModal(); return go("football"); }
+    if (!ev || ev.access === "members") return toast("This event is for members only, so it can't take guests");
+    const link = `${location.origin}${location.pathname}#events:${ev.id}`;
+    if (ev.access === "open") return share(ev.title, `Join me at ${ev.title}. Book here (guests pay the full price):`, link);
+    const code = "INV-" + Math.random().toString(36).slice(2, 7).toUpperCase().replace(/[01OIL]/g, "X");
+    await q(sb.from("invites").insert({ code, created_by: me.id }));
+    share(ev.title, `Join me at ${ev.title}. Book with invite code ${code} (it works once, and guests pay the full price):`, link);
   }
 
   // ---------- FUNDS ----------
@@ -1018,7 +1038,8 @@
     const stmts = (await sb.from("square_statement").select("id,file_name,uploaded_at")).data || [];
     const onAccounts = Math.round(accts.reduce((t, r) => t + Number(r.credit || 0), 0) * 100) / 100;
     if (!alive()) return;
-    el.innerHTML = `<div class="events"><div class="card fb"><h2>Funds & accounts</h2>
+    el.innerHTML = `<div class="events"><div class="card fb"><h2>${isAdmin() ? "Accounts" : "Funds and Accounts"}</h2>
+      ${isAdmin() ? `<div class="acct-tiles"><button class="btn solid" data-go="weekly">Weekly accounts</button><button class="btn solid" data-go="footballadmin">Football accounts</button><button class="btn solid" data-go="eventaccounts">Events accounts</button></div>` : ""}
       <div class="stats four"><div><span>Kitty fund</span><b>${money(fs.kitty)}</b></div><div><span>Events fund</span><b>${money(fs.events)}</b></div><div><span>Credits</span><b>${money(fs.credits || 0)}</b></div><div><span>Family Events</span><b>${money(fs.family || 0)}</b></div></div>
       ${Number(fs.unclaimed) ? `<p class="muted">Unclaimed credit from closed accounts: <b>${money(fs.unclaimed)}</b></p>` : ""}
       <p class="muted">All funds together: <b>${money(Number(fs.kitty) + Number(fs.events) + Number(fs.credits || 0) + Number(fs.family || 0) + Number(fs.unclaimed || 0))}</b></p>
@@ -1031,7 +1052,7 @@
       <p class="muted">Square and Starling together should hold all the funds, less any cash not yet banked. The Accounts Reconciliation chat checks this every Saturday.</p>
       ${FUND_INFO.replace("<details ", "<details open ")}
       <p class="note">Posted accounts, and every move between funds, are on the <a href="#accounts">Accounts tab</a>, one chat for each fund. The Accounts Reconciliation chat checks all the funds together against Square every week.</p>
-      <div class="form-actions"><button class="btn solid block" data-go="accounts">Open the Accounts tab</button>${isAdmin() ? '<button class="btn block" data-go="eventaccounts">Events accounts</button>' : ""}${isAdmin() ? '<button class="btn block" data-go="weekly">Weekly accounts</button>' : ""}</div>
+      <div class="form-actions"><button class="btn${isAdmin() ? "" : " solid"} block" data-go="accounts">Open the Accounts chats</button></div>
       ${isAdmin() ? `<h3>Family Events fund</h3>
         <p class="muted">The Individual, Concessionary and Family subscriptions come in from Square by themselves every Saturday morning, covering the last 7 days (or when you tap Sync from Square on Weekly accounts), with Square's fee taken off. Use this for the opening balance, other money in, and money spent.</p>
         ${familyWeeks(subs)}
@@ -1055,10 +1076,19 @@
         <div class="form-actions"><button class="btn solid block" id="tGo">Move money</button></div>` : ""}
       ${isAdmin() ? `<details class="info" ${which ? "open" : ""}><summary><b>Fund history (admin only)</b></summary>
       <div class="seg small">${[["", "All"], ["kitty", "Kitty"], ["events", "Events"], ["credits", "Credits"], ["family", "Family"], ["unclaimed", "Unclaimed"]].map(([k, v]) => `<button class="${k === (FUND_NAME[which] ? which : "") ? "on" : ""}" data-f="${k}">${v}</button>`).join("")}</div>
-      ${rows.length ? ledgerTable(rows) : '<p class="muted">No changes yet.</p>'}</details>` : ""}
+      ${rows.length ? ledgerTable(rows) : '<p class="muted">No changes yet.</p>'}</details>
+      <details class="info"><summary><b>Starting funds (one-off setup)</b></summary>
+        <p class="muted">Use once to bring the balances over from WhatsApp. Kitty ${fs.session_no}, ${fs.games_played} of 5 games played.</p>
+        <div class="grid2"><div><label>Kitty fund £</label><input id="fk" type="number" step="0.01" value="${fs.kitty}"></div><div><label>Events fund £</label><input id="fe" type="number" step="0.01" value="${fs.events}"></div><div><label>Credits £ (from members' accounts)</label><input id="fc" type="number" value="${fs.credits || 0}" readonly></div>
+        <div><label>Kitty number</label><input id="fn" type="number" min="1" value="${fs.session_no}"></div><div><label>Games played in this kitty</label><input id="fg" type="number" min="0" max="4" value="${fs.games_played}"></div></div>
+        <div class="form-actions"><button class="btn block" id="setF">Set funds</button></div></details>` : ""}
     </div></div>`;
-    el.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => go(b.dataset.f ? "funds:" + b.dataset.f : "funds")));
+    el.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => go((location.hash.includes("adminaccounts") ? "adminaccounts" : "funds") + (b.dataset.f ? ":" + b.dataset.f : ""))));
     el.querySelectorAll("[data-stshow]").forEach((box) => showStatement(box, Number(box.dataset.stshow), alive, false));
+    const sf = $("#setF", el);
+    if (sf) sf.onclick = async () => {
+      try { await q(sb.rpc("set_funds", { p_kitty: Number($("#fk", el).value), p_events: Number($("#fe", el).value), p_credits: Number($("#fc", el).value), p_session: Number($("#fn", el).value), p_games: Number($("#fg", el).value) })); toast("Funds set"); refresh(); } catch (e) { fail(e); }
+    };
     el.querySelectorAll("[data-upaid]").forEach((b) => (b.onclick = async () => {
       const u = unclaimed.find((x) => String(x.id) === b.dataset.upaid);
       const note = prompt(`Paid ${money(u.amount)} back to ${u.name}? Add a note, e.g. "bank transfer 3 Nov".`, "bank transfer");
@@ -3041,58 +3071,26 @@
 
   // ---------- MORE ----------
   function more(el) {
+    const row = (to, icon, label) => `<button class="menu-row" data-to="${to}">${icon}<span>${label} ${ICON.chev}</span></button>`;
+    const evSup = isDoor() || (me?.sup || []).some((x) => x.events?.kind !== "football");
     el.innerHTML = `
-      <button class="menu-row" data-to="account">${ICON.user}<span>${me ? "My account & tickets" : "Sign in or join"} ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="football">${ICON.ball}<span>Friday Football ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="funds">${ICON.poll}<span>Funds & accounts ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="counselling">${ICON.star}<span>Counselling ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="welcome">${ICON.user}<span>Welcome & our agreement ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="about">${ICON.star}<span>About us ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="notifications">${ICON.bell}<span>Phone notifications ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="join">${ICON.phone}<span>How to join & install the app ${ICON.chev}</span></button>
-      ${isDoor() ? `<h3 class="menu-head">Organisers · on the night</h3>
-      <button class="menu-row" data-to="supervisors">${ICON.ball}<span>Football Supervisors ${ICON.chev}</span></button>
-      ${isAdmin() ? "" : `<button class="menu-row" data-to="admin">${ICON.tools}<span>Check in at other events ${ICON.chev}</span></button>`}` : ""}
-      ${me?.sup?.length ? `<h3 class="menu-head">Event supervisor</h3>
-      <button class="menu-row" data-to="supervising">${ICON.tools}<span>Supervisor tools: scan tickets ${ICON.chev}</span></button>` : ""}
+      ${row("account", ICON.user, me ? "My account & tickets" : "Sign in or join")}
+      ${row("notifications", ICON.bell, "Phone notifications")}
+      ${row("football", ICON.ball, "Football")}
+      ${row("funds", ICON.poll, "Funds and Accounts")}
+      ${row("counselling", ICON.star, "Counselling")}
+      ${row("about", ICON.star, "About Us")}
+      ${row("welcome", ICON.user, "Welcome and Agreement")}
+      ${row("join", ICON.share, "Invite Someone Else to Join")}
+      ${isDoor() || supFootball() || evSup ? `<h3 class="menu-head">Organisers</h3>
+      ${isDoor() || supFootball() ? row("supervisors", ICON.ball, "Football Supervisors") : ""}
+      ${evSup ? row("supervising", ICON.tools, "Event Supervisors") : ""}` : ""}
       ${isAdmin() ? `<h3 class="menu-head">Admin</h3>
-      <button class="menu-row" data-to="footballadmin">${ICON.ball}<span>Football Accounts ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="eventaccounts">${ICON.cal}<span>Events accounts to post ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="weekly">${ICON.poll}<span>Weekly accounts ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="visitors">${ICON.poll}<span>Visitor counter ${ICON.chev}</span></button>
-      <button class="menu-row" data-to="admin">${ICON.tools}<span>Admin tools ${ICON.chev}</span></button>` : ""}`;
+      ${row("adminaccounts", ICON.poll, "Accounts")}
+      ${row("admin", ICON.cal, "Events")}
+      ${row("people", ICON.user, "Guests and Members")}
+      ${row("visitors", ICON.poll, "Analytics")}` : ""}`;
     el.querySelectorAll("[data-to]").forEach((b) => (b.onclick = () => go(b.dataset.to)));
-  }
-
-  function services(el, alive, qs = "") {
-    const list = D.services.filter((s) => s.title.toLowerCase().includes(qs.toLowerCase()));
-    el.innerHTML = `
-      <div class="search">${ICON.search}<input id="q" placeholder="Search for a service" value="${esc(qs)}"></div>
-      <div id="list">${list.map((s) => `
-        <div class="service"><div class="thumb">${s.image ? `<img src="${esc(s.image)}" style="width:100%;height:100%;object-fit:cover;border-radius:6px">` : s.emoji || ""}</div>
-          <div class="info"><b>${esc(s.title)}</b><div class="muted">${esc(s.place)}</div><div class="muted">${money(s.price)}</div></div>
-          <button class="btn small" data-req="${s.id}">Book</button></div>`).join("") || '<div class="empty"><h2>No services found</h2></div>'}</div>`;
-    const input = $("#q", el);
-    input.oninput = () => { const pos = input.selectionStart; services(el, alive, input.value); const n = $("#q", el); n.focus(); n.setSelectionRange(pos, pos); };
-    el.querySelectorAll("[data-req]").forEach((b) => (b.onclick = () => {
-      const s = D.services.find((x) => x.id === b.dataset.req); requestForm(`${s.title} (${money(s.price)})`);
-    }));
-  }
-
-  // Service and session requests go to the organiser on WhatsApp.
-  function requestForm(what) {
-    modal(`<h2>Book: ${esc(what)}</h2>
-      <label>Your name</label><input id="n" value="${esc(me?.name || "")}">
-      <label>Preferred date</label><input id="d" type="date" min="${dayKey(today())}">
-      <div class="form-actions"><button class="btn solid block" id="ok">Send request on WhatsApp</button></div>
-      <p class="muted" style="font-size:14px">We'll message you back to confirm. Payment is taken on the day.</p>`, (m) => {
-      $("#ok", m).onclick = () => {
-        const name = $("#n", m).value.trim(), date = $("#d", m).value;
-        if (!name || !date) return toast("Please fill in every box");
-        closeModal();
-        window.open(`https://wa.me/${C.whatsapp}?text=${encodeURIComponent(`Booking request: ${what}\nName: ${name}\nPreferred date: ${date}`)}`, "_blank");
-      };
-    });
   }
 
   function counselling(el) {
@@ -3113,9 +3111,8 @@
   async function account(el, alive) {
     if (!me) return signInScreen(el);
     loading(el);
-    const [bks, invites, debts, fs] = await Promise.all([
+    const [bks, debts, fs] = await Promise.all([
       q(sb.from("bookings").select("*, events(title, day, time)").eq("user_id", me.id).neq("status", "cancelled").order("created_at", { ascending: false }).limit(30)),
-      q(sb.from("invites").select("*").eq("created_by", me.id).order("created_at", { ascending: false })),
       q(sb.from("debts").select("*").eq("user_id", me.id).eq("cleared", false)),
       q(sb.from("fund_state").select("*").single()),
     ]);
@@ -3140,21 +3137,12 @@
       ${myCredit.length ? `<div class="scroll"><table><tbody>${myCredit.map((l) => `<tr><td>${short(new Date(l.created_at || l.on_date))}</td><td>${esc(l.what.slice(me.name.length + 2))}</td><td class="amt ${Number(l.amount) < 0 ? "neg" : ""}">${money(l.amount)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">No credit added or used yet.</p>'}
       <h2 style="margin-top:24px">My tickets</h2>
       ${upcoming.map((b) => `<button class="list-row block-row" data-ticket="${b.code}"><div><b>${esc(b.events.title)}</b><span class="muted">${short(parseDay(b.events.day))} · ${hhmm(b.events.time)} · ${b.status === "waitlist" ? "Waitlist" : b.paid ? "Paid" : "Not paid yet"}</span></div>${ICON.chev}</button>`).join("") || '<p class="muted">No upcoming bookings.</p>'}
-      <h2 style="margin-top:24px">Invite a guest</h2>
-      <p class="muted">Guests need a code from a member to book public events. Each code works for one guest.</p>
-      <button class="btn small" id="newInv">Create invite code</button>
-      ${invites.map((i) => `<div class="list-row"><div><b class="mono">${esc(i.code)}</b><span class="muted">${i.used_by ? `Used by ${esc(i.used_by)}` : "Not used yet"}</span></div>${i.used_by ? "" : `<button class="btn small" data-shareinv="${esc(i.code)}">Share</button>`}</div>`).join("")}
       <h2 style="margin-top:24px">Your name</h2>
       <div class="row"><input id="nm" value="${esc(me.name)}"><button class="btn small" id="saveNm">Save</button></div>
       <div class="form-actions"><button class="btn block" id="out">Sign out</button></div>
       <p class="muted" style="font-size:14px;line-height:1.5">${PRIVACY}</p>
     </div>`;
     el.querySelectorAll("[data-ticket]").forEach((b) => (b.onclick = () => showTicket(b.dataset.ticket)));
-    $("#newInv", el).onclick = async () => {
-      const code = "INV-" + Math.random().toString(36).slice(2, 7).toUpperCase().replace(/[01OIL]/g, "X");
-      try { await q(sb.from("invites").insert({ code, created_by: me.id })); toast(`Invite code ${code} created`); refresh(); } catch (e) { fail(e); }
-    };
-    el.querySelectorAll("[data-shareinv]").forEach((b) => (b.onclick = () => share(C.name, `You're invited to ${C.name} events. Book on the Events tab with invite code ${b.dataset.shareinv}`)));
     $("#saveNm", el).onclick = async () => {
       const name = $("#nm", el).value.trim(); if (!name) return;
       try { await q(sb.from("profiles").update({ name }).eq("id", me.id)); await loadMe(); toast("Saved"); refresh(); } catch (e) { fail(e); }
@@ -3415,7 +3403,7 @@
     $("#ciScan", el).onclick = () => scanTicket(checkIn);
     if (soon.length) { const pick = () => whosIn($("#ciList", el), $("#ciEv", el).value); $("#ciEv", el).onchange = pick; pick(); }
   }
-  async function admin(el, alive, openId) {
+  async function admin(el, alive, openId, view = "events") {
     if (!isDoor()) { el.innerHTML = '<div class="empty"><h2>Organisers only</h2></div>'; return; }
     if (!isAdmin()) return doorTools(el);
     loading(el);
@@ -3491,7 +3479,8 @@
       sb.rpc("member_lookalikes", { p_ids: ids }).then((r) => r.data || [], () => [])]) : [[], [], []];
     if (!alive()) return;
     el.innerHTML = `<div class="pad" style="padding-top:24px">
-      <h1>Organiser tools</h1>
+      <h1>${view === "people" ? "Guests and Members" : "Events"}</h1>
+      <section ${view === "people" ? "" : "hidden"}>
       ${pending.length ? `<h2>Waiting for approval</h2>
       <p class="muted">New members can't book or post until you approve them. Their full answers are also in your Google Sheet. Anyone who hasn't sent the application within 24 hours of joining is removed automatically.</p>
       ${pending.map((m) => {
@@ -3505,12 +3494,12 @@
           ${ap ? `<p style="white-space:pre-line;margin:8px 0">${esc(ap.answers || "Application received.")}</p>` : `<p class="muted">No application yet. Removed ${short(new Date(new Date(m.created_at).getTime() + 864e5))} if none arrives.</p>`}
           <div class="row" style="gap:8px"><button class="btn solid small" data-approve="${m.id}">Approve</button><button class="btn small" data-decline="${m.id}" data-name="${esc(m.name)}">Decline</button></div></div>`;
       }).join("")}` : ""}
-      ${guestRequests.length ? `<p class="note"><b>${guestRequests.length} guest booking request${guestRequests.length > 1 ? "s" : ""} waiting.</b> <a href="#" id="toGuests">See Guests below</a></p>` : ""}
-      <h2>Check someone in</h2>
-      <button class="btn solid block" id="ciScan" style="margin-bottom:10px">Scan a ticket's QR code</button>
-      <div class="row"><input id="ci" placeholder="Or type the code, e.g. AA-7K2QX" style="text-transform:uppercase"><button class="btn small" id="ciGo">Check in</button></div>
-      ${soon.length ? `<label>Show who's in for</label><select id="ciEv">${soon.map((e) => `<option value="${e.id}">${esc(e.title)} · ${short(parseDay(e.day))}</option>`).join("")}</select><div id="ciList"></div>` : ""}
-      <h2 style="margin-top:28px;scroll-margin-top:90px" id="addHead">Add an event</h2>
+      </section>
+      <section ${view === "events" ? "" : "hidden"}>
+      ${guestRequests.length ? `<p class="note"><b>${guestRequests.length} guest booking request${guestRequests.length > 1 ? "s" : ""} waiting.</b> <a href="#people">See Guests and Members</a></p>` : ""}
+      <div class="row" style="gap:8px;margin-bottom:6px"><a class="btn small" href="#" id="toAdd">+ Add an event</a><a class="btn small" href="#" id="toList">Events and bookings</a></div>
+      <h2 style="margin-top:12px;scroll-margin-top:90px" id="addHead">Add an event</h2>
+      <p class="muted">Start blank, or open any past event below and tap <b>Run this again</b> to use it as a template.</p>
       <div id="copyNote"></div>
       <label>Event name</label><input id="t">
       <div class="grid2"><div><label>Date (leave empty if not decided)</label><input id="d" type="date"></div><div><label>Start time</label><input id="tm" type="time" value="19:00"></div></div>
@@ -3524,7 +3513,7 @@
       <label class="check"><input type="checkbox" id="supOn"> Supervisor applications open (shows the call for supervisors on the advert, and tells members)</label>
       <label>Supervisor application deadline</label><input id="supDl" type="date">
       <div class="form-actions"><button class="btn solid block" id="add">Add event</button></div>
-      <h2 style="margin-top:28px">Events and bookings</h2>
+      <h2 style="margin-top:28px;scroll-margin-top:90px" id="listHead">Events and bookings</h2>
       <button class="btn block" id="csv">Download all event bookings (opens in Google Sheets or Excel)</button>
       ${[...evs.filter((e) => e.weekly), ...evs.filter((e) => !e.weekly)].map((e) => {
         const list = bks.filter((b) => b.event_id === e.id);
@@ -3559,6 +3548,8 @@
           ${supAdmin(e)}
           <button class="btn small danger" data-del="${e.id}">Remove event</button></details>`;
       }).join("")}
+      </section>
+      <section ${view === "people" ? "" : "hidden"}>
       ${isAdmin() ? `<h2 style="margin-top:28px" id="guestsHead">Guests</h2>
       <p class="muted">People who aren't members: they booked an event open to guests, or joined in the Quran chat from its link. Each phone counts as one guest. Only you see this.</p>
       ${guestRequests.length ? `<h3>Booking requests and applications waiting for approval</h3>${guestRequests.map((b) => { const gu = g[b.id], e = evById[b.event_id];
@@ -3582,11 +3573,7 @@
         <p class="muted" style="font-size:14px">Activity counts everything in the app over the last 90 days: days they opened it, bookings, posts, comments, reactions and poll votes.${Object.keys(report).length ? "" : " <b>Run add-welcome-and-members.sql in Supabase to see activity.</b>"}</p>
         <p id="mCount" class="muted"></p></div>
       <div id="mList"></div>
-      ${isAdmin() ? `<h2 style="margin-top:28px">Starting funds</h2>
-        <p class="muted">Use once to bring the balances over from WhatsApp. Kitty ${fs.session_no}, ${fs.games_played} of 5 games played.</p>
-        <div class="grid2"><div><label>Kitty fund £</label><input id="fk" type="number" step="0.01" value="${fs.kitty}"></div><div><label>Events fund £</label><input id="fe" type="number" step="0.01" value="${fs.events}"></div><div><label>Credits £ (from members' accounts)</label><input id="fc" type="number" value="${fs.credits || 0}" readonly></div>
-        <div><label>Kitty number</label><input id="fn" type="number" min="1" value="${fs.session_no}"></div><div><label>Games played in this kitty</label><input id="fg" type="number" min="0" max="4" value="${fs.games_played}"></div></div>
-        <div class="form-actions"><button class="btn block" id="setF">Set funds</button></div>` : ""}
+      </section>
     </div>`;
     el.querySelectorAll("[data-approve]").forEach((b) => (b.onclick = async () => {
       try { await q(sb.rpc("approve_member", { p_id: b.dataset.approve })); toast("Approved"); refresh(); } catch (e) { fail(e); }
@@ -3595,9 +3582,8 @@
       if (!confirm(`Decline ${b.dataset.name}? Their account will be removed.`)) return;
       try { await q(sb.rpc("decline_member", { p_id: b.dataset.decline })); toast("Declined and removed"); refresh(); } catch (e) { fail(e); }
     }));
-    $("#ciGo", el).onclick = () => { const c = $("#ci", el).value.trim(); if (!c) return toast("Type the ticket code"); $("#ci", el).value = ""; checkIn(c); };
-    $("#ciScan", el).onclick = () => scanTicket(checkIn);
-    if (soon.length) { const pick = () => whosIn($("#ciList", el), $("#ciEv", el).value); $("#ciEv", el).onchange = pick; pick(); }
+    $("#toAdd", el).onclick = (e) => { e.preventDefault(); $("#addHead", el).scrollIntoView({ behavior: "smooth" }); };
+    $("#toList", el).onclick = (e) => { e.preventDefault(); $("#listHead", el).scrollIntoView({ behavior: "smooth" }); };
     // "Run this again": fill Add an event from an earlier event. Everything carries over except the date and venue,
     // including the settings that only show when editing (picture, application form, ticket types, before the day, supervisors).
     let copyFrom = null;
@@ -3796,7 +3782,6 @@
     $("#mSort", el).onchange = showMembers;
     el.querySelectorAll("[data-who]").forEach((b) => (b.onclick = () => { mWho = b.dataset.who; el.querySelectorAll("[data-who]").forEach((x) => x.classList.toggle("on", x === b)); showMembers(); }));
     showMembers();
-    const tg = $("#toGuests", el); if (tg) tg.onclick = (e) => { e.preventDefault(); $("#guestsHead", el)?.scrollIntoView({ block: "start" }); };
     // ----- guests -----
     let gWho = "all";
     const gStatus = { booked: "booked", waitlist: "waitlist", pending: "waiting for approval", declined: "declined", cancelled: "cancelled" };
@@ -3845,26 +3830,19 @@
       el.querySelectorAll("[data-gwho]").forEach((b) => (b.onclick = () => { gWho = b.dataset.gwho; el.querySelectorAll("[data-gwho]").forEach((y) => y.classList.toggle("on", y === b)); showGuests(); }));
       showGuests();
     }
-    const sf = $("#setF", el);
-    if (sf) sf.onclick = async () => {
-      try { await q(sb.rpc("set_funds", { p_kitty: Number($("#fk", el).value), p_events: Number($("#fe", el).value), p_credits: Number($("#fc", el).value), p_session: Number($("#fn", el).value), p_games: Number($("#fg", el).value) })); toast("Funds set"); refresh(); } catch (e) { fail(e); }
-    };
   }
 
   // ---------- header screens ----------
-  function messages(el) {
-    el.innerHTML = `<div class="pad" style="padding-top:24px"><h1>Messages</h1>
-      <p class="muted">Chat with ${esc(C.contactName)}.</p>
-      <div id="thread">${state.messages.map((m) => `<div class="comment" style="margin-left:40px;background:var(--green-soft)">${esc(m)}</div>`).join("")}</div>
-      <textarea id="t" placeholder="Type a message..." style="min-height:80px;margin-top:12px"></textarea>
-      <div class="form-actions" style="display:grid;gap:10px">
-        <button class="btn solid block" id="send">Send on WhatsApp</button>
-      </div></div>`;
+  // Contact us: a message straight to the organiser on WhatsApp.
+  function contact(el) {
+    el.innerHTML = `<div class="pad" style="padding-top:24px"><h1>Contact us</h1>
+      <p class="muted">Send ${esc(C.contactName)} a message on WhatsApp, or call <a href="tel:${esc(C.phone)}">${esc(C.phone)}</a>.</p>
+      <textarea id="t" placeholder="Type a message..." style="min-height:100px;margin-top:12px"></textarea>
+      <div class="form-actions"><button class="btn solid block" id="send">Send on WhatsApp</button></div></div>`;
     $("#send", el).onclick = () => {
-      const t = $("#t", el).value.trim(); if (!t) return;
-      state.messages.push(t); save();
+      const t = $("#t", el).value.trim(); if (!t) return toast("Type a message first");
       window.open(`https://wa.me/${C.whatsapp}?text=${encodeURIComponent(t)}`, "_blank");
-      render();
+      $("#t", el).value = "";
     };
   }
   // ---------- NOTIFICATIONS (the bell) ----------
