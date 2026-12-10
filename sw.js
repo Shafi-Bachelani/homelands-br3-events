@@ -1,5 +1,5 @@
 // Lets the app open even with no internet. Bump the version when you change files.
-const CACHE = "homelands-2026-12-10-nonmember";
+const CACHE = "homelands-2026-12-10-nonmember2";
 const FILES = ["./", "index.html", "styles.css", "app.js", "race.js", "data.js", "config.js", "vendor/supabase.js", "vendor/qrcode.min.js", "vendor/leaflet.js", "vendor/leaflet.css", "manifest.json", "images/logo.png", "images/banner.png", "images/icon-192.png", "images/icon-512.png", "images/footie.jpg", "images/footie-banner.jpg", "images/quran.jpg", "images/quran-banner.jpg"];
 
 // cache: "reload" makes sure a new version saves fresh files, not ones the browser had lying around.
