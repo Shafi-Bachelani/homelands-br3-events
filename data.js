@@ -85,7 +85,6 @@ const APP_DATA = {
       "views": 23
     }
   ],
-  "sessions": [],
   "counselling": {
     "intro": "Confidential one-to-one support. Send a request and we'll get back to you to arrange a time.",
     "disclaimer": "This is not a professional counselling service, we are simply a listening ear."

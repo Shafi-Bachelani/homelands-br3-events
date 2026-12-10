@@ -254,3 +254,24 @@ begin
   n := n + expire_unpaid_events();
   return n;
 end $$;
+
+-- 5. The Events tab in one call instead of seven (quicker on a weak signal). Runs with the caller's own
+--    permissions, so everyone sees exactly what they saw before.
+create or replace function public.events_screen() returns json
+language plpgsql security invoker set search_path = public as $$
+declare v json;
+begin
+  perform expire_unpaid();
+  select json_build_object(
+    'events', (select coalesce(json_agg(e), '[]'::json) from events e),
+    'places', (select coalesce(json_agg(p), '[]'::json) from event_places() p),
+    'mine', (select coalesce(json_agg(json_build_object('id', b.id, 'event_id', b.event_id, 'status', b.status, 'code', b.code)), '[]'::json)
+               from bookings b where auth.uid() is not null and b.user_id = auth.uid() and b.status <> 'cancelled'),
+    'groups', (select coalesce(json_agg(m.group_id), '[]'::json) from group_members m where auth.uid() is not null and m.user_id = auth.uid()),
+    'guest_groups', (select coalesce(json_agg(g.id), '[]'::json) from groups g where g.guests_allowed),
+    'sup_apps', (select coalesce(json_agg(a), '[]'::json) from supervisor_applications a where auth.uid() is not null and a.user_id = auth.uid())
+  ) into v;
+  return v;
+end $$;
+revoke execute on function public.events_screen() from public;
+grant execute on function public.events_screen() to anon, authenticated;
