@@ -200,8 +200,8 @@
   // The race screens (race.js) load only when a race is opened, so nobody else downloads them.
   let raceP = null;
   const loadRace = () => raceP || (raceP = new Promise((ok, no) => { const s = document.createElement("script"); s.src = "race.js"; s.onload = ok; s.onerror = () => { raceP = null; no(new Error("Couldn't load the race screens. Check your connection.")); }; document.head.appendChild(s); }));
-  const ROUTES = { race: async (el, alive, arg) => { await loadRace(); return window.RACE.screen(el, alive, arg); }, about, home: about, events, groups, grouplist, accounts, chat, schedule, more, services, counselling, messages, notifications, account, football, admin, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink, visitors };
-  const PARENT = { race: "events", grouplist: "groups", accounts: "groups", chat: "groups", services: "more", counselling: "more", football: "events", funds: "more", eventaccounts: "more", weekly: "more", squarecheck: "more", supervisors: "more", supervising: "more", footballadmin: "more", guest: null, ticket: null, account: null, welcome: "more", join: "more", about: "more", admin: "more", visitors: "more", messages: null, notifications: null };
+  const ROUTES = { race: async (el, alive, arg) => { await loadRace(); return window.RACE.screen(el, alive, arg); }, about, home: about, events, groups, grouplist, accounts, chat, schedule, more, services, counselling, messages, notifications, account, football, admin, funds, eventaccounts, weekly, squarecheck: weekly, supervisors, supervising, footballadmin, guest, welcome, leaderboard, join: joinGuide, ticket: ticketLink, visitors, play };
+  const PARENT = { race: "events", grouplist: "groups", accounts: "groups", chat: "groups", services: "more", counselling: "more", football: "events", funds: "more", eventaccounts: "more", weekly: "more", squarecheck: "more", supervisors: "more", supervising: "more", footballadmin: "more", guest: null, ticket: null, play: null, account: null, welcome: "more", join: "more", about: "more", admin: "more", visitors: "more", messages: null, notifications: null };
   let lastTab = "events", seq = 0, lastHash = null, lastEvent = "", linkOpen = "";
 
   function go(route) { if (location.hash.slice(1) === route) render(); else location.hash = route; }
@@ -255,7 +255,7 @@
   const PAGE_NAME = { events: "Events", event: "An event's details", about: "About us", home: "About us", groups: "Chats", grouplist: "Joined events", accounts: "Accounts chats", chat: "A chat",
     schedule: "Schedule", leaderboard: "Leaderboard", more: "More", services: "Services", counselling: "Counselling", messages: "Messages", notifications: "Phone notifications", account: "Sign in / my account",
     football: "Friday Football", funds: "Funds & accounts", eventaccounts: "Events accounts", weekly: "Weekly accounts", squarecheck: "Square check", supervisors: "Football Supervisors",
-    supervising: "Supervisor tools", footballadmin: "Football Accounts", guest: "Guest page", welcome: "Welcome & agreement", join: "How to join", ticket: "A ticket", race: "Race", admin: "Admin tools", visitors: "Visitor counter" };
+    supervising: "Supervisor tools", footballadmin: "Football Accounts", guest: "Guest page", welcome: "Welcome & agreement", join: "How to join", ticket: "A ticket", play: "Football for non-members", race: "Race", admin: "Admin tools", visitors: "Visitor counter" };
   const SPANS = [["1", "Today"], ["7", "Past week"], ["30", "Past month"], ["365", "Past year"]];
   const flag = (cc) => (/^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "🌐");
   let countryName = (cc) => cc || "Unknown";
@@ -1555,6 +1555,15 @@
 
   // ---------- FOOTBALL ----------
   const PITCH = 18; // players on one pitch
+  // Members in the order they paid (a kitty place, or the admin's pay-later, counts as paid), then unpaid members by booking time.
+  const rosterOrder = (list) => {
+    const settledAt = (b) => (b.paid || b.method === "owes" ? b.paid_at || b.created_at : null);
+    return [...list].sort((a, b) => {
+      const x = settledAt(a), y = settledAt(b);
+      if (!!x !== !!y) return x ? -1 : 1;
+      return (x && y ? x.localeCompare(y) : 0) || a.created_at.localeCompare(b.created_at);
+    });
+  };
   const RISK = `<label class="check risk"><input type="checkbox" id="riskOk"> I agree that I play at my own risk</label>`;
   // The booking blurb from the WhatsApp list, kept on the football page.
   // The deadline for paying for a place: Thursday 11pm, or 30 minutes after booking if that's later.
@@ -1641,6 +1650,104 @@
       <p class="muted">This is not for profit. Any money over costs is used to bring us all together on a more social footing.</p>
     </details>`;
   }
+  // ---------- BOOKING WITHOUT AN ACCOUNT ----------
+  // Each game has its own link and QR code (#play:<game>). Anyone can ask to play: the admin approves them,
+  // they're listed below every member, and they pay £6 at the pitch only, so their place isn't guaranteed.
+  const playUrl = (ev) => `${location.origin}${location.pathname}#play:${ev.id}`;
+  const NM_RULES = (ev) => `<p class="note"><b>Booking doesn't guarantee a spot.</b> It depends on numbers. Members always come first, and the organiser allocates any spare places.
+    <b>Please check back here at 6pm on ${short(parseDay(ev.day))}</b> to see if your spot has been allocated. If it has, pay ${money(Math.max(Number(ev.price), 6)).replace(".00", "")} at the pitch: there's no paying in advance.</p>`;
+  async function play(el, alive, id) {
+    loading(el);
+    await sb.rpc("expire_unpaid");
+    const games = await q(sb.from("events").select("*").eq("kind", "football").not("day", "is", null).order("day"));
+    if (!alive()) return;
+    const now = new Date(), next = games.find((g) => eventEnd(g) > now);
+    const ev = games.find((g) => g.id === id) || (!id ? next : null);
+    if (!ev || eventEnd(ev) <= now) {
+      el.innerHTML = `<div class="empty"><h2>${ev ? "This game has passed" : "Game not found"}</h2>
+        <p class="muted" style="font-size:17px;line-height:1.5">${ev ? `That link was for ${short(parseDay(ev.day))}. Each week's game has its own link.` : "The link may be out of date."}</p>
+        ${next ? `<button class="btn solid" data-go="play:${next.id}" style="margin-top:16px">See ${short(parseDay(next.day))}'s game</button>` : ""}</div>`;
+      return;
+    }
+    if (me && !pending()) {
+      el.innerHTML = `<div class="events"><div class="card fb"><h2>${esc(ev.title)}</h2><p class="muted">${fmtEvent(ev)} · ${esc(ev.location)}</p>
+        <p>You're a member, so book on the Football page.</p><button class="btn solid block" data-go="football">Go to Football</button></div></div>`;
+      return;
+    }
+    const roster = await q(sb.rpc("football_roster", { p_event: ev.id, p_token: guestToken() })).catch(() => []);
+    if (!alive()) return;
+    const mine = roster.find((r) => r.mine);
+    const list = roster.filter((r) => r.status === "booked" || r.status === "standby");
+    const opens = fbOpens(ev), open = now >= opens, P$ = money(Math.max(Number(ev.price), 6)).replace(".00", "");
+    let you;
+    if (mine) {
+      const n = list.indexOf(mine) + 1;
+      const st = mine.status === "nm_wait" ? `<p style="font-size:18px"><b>Thanks, ${esc(mine.name)}. You're in the waiting area.</b></p>
+           <p class="muted">You're not on the roster yet. Check back here at 6pm on ${short(parseDay(ev.day))} to see if your spot has been allocated.</p>`
+        : mine.status === "declined" ? `<p><b>Sorry, ${esc(mine.name)}, there's no spot for you this time.</b> We hope to see you at another game.</p>`
+        : mine.here ? `<p><b>You're ticked in, ${esc(mine.name)}.</b> ${mine.paid ? "Paid, thank you. Enjoy the game!" : `Please pay ${P$} to the organiser's QR code.`}</p>`
+        : `<p style="font-size:18px"><b>Your spot has been allocated, ${esc(mine.name)}!</b> You're number ${n} on the roster.</p>
+           <p class="muted">Pay ${P$} at the pitch. Get together at ${hhmm(ev.time)} next to Pitch 1.</p>`;
+      you = `<div class="card fb"><h2>Your booking</h2>${st}
+        ${mine.status !== "declined" && !mine.here ? `<div class="form-actions" style="display:grid;gap:10px">
+          <button class="btn block" id="nmSave">${ICON.share} Save this link in WhatsApp</button>
+          <button class="btn block" id="nmCancel">Can't make it? Unbook</button></div>` : ""}</div>`;
+    } else if (!open) {
+      you = `<div class="card fb"><h2>Book a spot</h2><p>Booking for this game opens <b>${short(opens)} at 1pm</b>. Come back to this page then.</p></div>`;
+    } else {
+      you = `<div class="card fb"><h2>Book a spot</h2>
+        <p class="muted">Not a member? You can still book. Just your name: no email, no phone number, no card details. <a href="#account">Members, sign in</a>.</p>
+        <label>Your full name</label><input id="nmName" maxlength="40" autocomplete="name" placeholder="First and last name">
+        <label class="check"><input type="checkbox" id="nmAdult"> I'm 16 or over</label>
+        <label class="check risk"><input type="checkbox" id="nmRisk"> I agree that I play at my own risk</label>
+        ${NM_RULES(ev)}
+        <div class="form-actions"><button class="btn solid block" id="nmGo">Book · ${P$} at the pitch if allocated</button></div></div>`;
+    }
+    el.innerHTML = `<div class="events"><div class="card fb"><h2>${esc(ev.title)}</h2><p class="muted">${fmtEvent(ev)} · ${esc(ev.location)}</p>
+        <p class="muted">6-a-side at Goals, Beckenham, Elmers End Road, BR3 4EJ. Get together at ${hhmm(ev.time)} next to Pitch 1. Players must be 16 or over.</p>
+        ${ev.one_pitch ? '<p class="note"><b>Only 1 pitch this week, so a maximum of 18 players.</b></p>' : ""}</div>
+      ${you}
+      ${mine && mine.status === "nm_wait" ? `<div class="card fb">${NM_RULES(ev)}</div>` : ""}
+      <div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${list.length} on the list</span></div>
+        <p class="muted">Members first, in the order they paid, then anyone the organiser has allocated a spot.</p>
+        <ol class="players">${list.map((r, i) => `<li value="${i + 1}"${r.mine ? ' style="font-weight:700"' : ""}><span>${esc(r.name)}${r.mine ? " ★ you" : ""}</span>${r.nonmember && !r.here ? '<span class="tag">Not a member · pays at pitch</span>' : r.kitty ? '<span class="tag gold">Kitty</span>' : ""}${r.paid ? '<span class="tag">Paid</span>' : r.nonmember ? "" : '<span class="tag warn">Unpaid</span>'}${r.here ? '<span class="tag">Here</span>' : ""}</li>`).join("") || '<li class="muted">No one has booked yet.</li>'}</ol>
+        <button class="btn block" data-go="play:${ev.id}">Refresh the list</button></div>
+    </div>`;
+    const goBtn = $("#nmGo", el);
+    if (goBtn) goBtn.onclick = async () => {
+      const name = $("#nmName", el).value.trim();
+      if (name.split(/\s+/).length < 2) return toast("Please type your first and last name");
+      if (!$("#nmAdult", el).checked) return toast("Players must be 16 or over");
+      if (!$("#nmRisk", el).checked) return toast("Please tick to confirm you play at your own risk");
+      try { goBtn.disabled = true; await q(sb.rpc("nm_book", { p_event: ev.id, p_name: name, p_adult: true, p_risk: true, p_token: guestToken() }));
+        toast("You're in the waiting area. Check back at 6pm"); refresh(); }
+      catch (e) { goBtn.disabled = false; fail(e); }
+    };
+    const save = $("#nmSave", el);
+    if (save) save.onclick = () => { location.href = `https://wa.me/?text=${encodeURIComponent(`My football booking for ${short(parseDay(ev.day))}. Check the list an hour before play: ${playUrl(ev)}`)}`; };
+    const cancel = $("#nmCancel", el);
+    if (cancel) cancel.onclick = async () => {
+      if (cancel.dataset.sure !== "1") { cancel.dataset.sure = "1"; cancel.textContent = "Tap again to unbook"; return; }
+      try { cancel.disabled = true; toast(await q(sb.rpc("nm_cancel", { p_code: mine.code, p_token: guestToken() }))); refresh(); }
+      catch (e) { cancel.disabled = false; fail(e); }
+    };
+  }
+  // The admin's QR code and link for one game, for people who aren't members.
+  function playQrModal(ev) {
+    const url = playUrl(ev);
+    modal(`<button class="close" aria-label="Close">×</button><h2>Non-member booking · ${short(parseDay(ev.day))}</h2>
+      <p class="muted">This QR code and link only book this game. Next week's game has its own.</p>
+      <div id="pqQr" style="display:grid;place-items:center;background:#fff;padding:12px;border-radius:10px;margin:10px 0"></div>
+      <div class="form-actions" style="display:grid;gap:10px"><button class="btn solid block" id="pqSend">${ICON.share} Share the link</button><button class="btn block" id="pqCopy">Copy the link</button></div>`, (m) => {
+      qr($("#pqQr", m), url, 240);
+      const text = `Not a member? Ask to play Friday football on ${short(parseDay(ev.day))} here:`;
+      $("#pqSend", m).onclick = async () => {
+        if (navigator.share) { try { await navigator.share({ title: "Friday football", text, url }); } catch {} return; }
+        location.href = `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`;
+      };
+      $("#pqCopy", m).onclick = async () => { try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast(url); } };
+    });
+  }
   // Signed out: anyone can see how many are booked for the next game, then sign in to book.
   async function footballGuest(el, alive) {
     loading(el);
@@ -1654,7 +1761,8 @@
     const n = ev ? Number((places.find((p) => p.event_id === ev.id) || {}).taken || 0) : 0;
     needSignIn(el, "book football");
     if (ev) el.insertAdjacentHTML("afterbegin", `<div class="events"><div class="card fb"><h2>${esc(ev.title)}</h2><p class="muted">${fmtEvent(ev)} · ${esc(ev.location)}</p>
-      <p style="font-size:20px"><b>${n} booked</b> so far${n < ev.capacity ? `, ${ev.capacity - n} places left` : ", it's full"}.</p></div></div>`);
+      <p style="font-size:20px"><b>${n} booked</b> so far${n < ev.capacity ? `, ${ev.capacity - n} places left` : ", it's full"}.</p>
+      <p class="muted">Not a member? Book without an account. Spare places are allocated at 6pm on match day.</p><button class="btn solid block" data-go="play:${ev.id}">Not a member? Book here</button></div></div>`);
   }
   async function football(el, alive) {
     if (!me) return footballGuest(el, alive);
@@ -1669,7 +1777,10 @@
     // the game to show: the next one not yet finished, else the last one still awaiting accounts
     const ev = games.find((g) => eventEnd(g) > now) || [...games].reverse().find((g) => !g.accounts_posted) || null;
     const awaiting = games.filter((g) => !g.accounts_posted && eventEnd(g) <= now);
-    const bookings = ev ? await q(sb.from("bookings").select("*").eq("event_id", ev.id).neq("status", "cancelled").order("created_at")) : [];
+    const fetched = ev ? await q(sb.from("bookings").select("*").eq("event_id", ev.id).neq("status", "cancelled").order("created_at")) : [];
+    // People who aren't members: waiting for the admin, or approved and listed after every member.
+    const nmWait = fetched.filter((b) => b.status === "nm_wait"), standby = fetched.filter((b) => b.status === "standby");
+    const bookings = rosterOrder(fetched.filter((b) => b.status === "booked"));
     const removed = ev ? (await q(sb.from("football_removed").select("event_id").eq("event_id", ev.id).eq("user_id", me.id)).catch(() => [])).length > 0 : false;
     // New member offer: their first game is £1 and the events fund pays the rest.
     const intro = ev && fs.intro_offer && !bookings.some((b) => b.user_id === me.id) ? await q(sb.rpc("my_intro_offer")).catch(() => false) : false;
@@ -1695,6 +1806,7 @@
       top = `<div class="card fb">
         <div class="row" style="justify-content:space-between;flex-wrap:wrap"><h2>${esc(ev.title)}</h2><span class="tag">${PH[phase]}</span></div>
         <p class="muted">${fmtEvent(ev)} · ${esc(ev.location)}</p>
+        ${ev.one_pitch ? '<p class="note"><b>Only 1 pitch this week, so a maximum of 18 players.</b></p>' : ""}
         <div class="steps">${steps.map(([t, x, d, p]) => `<div class="${phase === p ? "now" : ""}"><b>${t} · ${d.getDate()} ${MONTHS[d.getMonth()]}</b>${x}</div>`).join("")}</div>
       </div>`;
 
@@ -1752,10 +1864,19 @@
       you = `<div class="card fb"><h2>You</h2>${pills}${body}${friendBox}</div>`;
 
       const paidCount = bookings.filter((b) => b.paid).length;
-      players = `<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${bookings.length} booked · ${paidCount} paid</span></div>
-        <p class="muted">Everyone on the list for this game. If someone drops out or is removed for not paying, everyone below moves up a place. Places 1 to ${PITCH} are guaranteed play if you arrive on time.</p>
-        <ol class="players">${bookings.map((b, i) => `<li value="${i + 1}"><span>${esc(b.display_name)}${b.user_id === me.id || b.booked_by === me.id ? " ★" : ""}</span>${b.charge === "covered" || b.charge === "kitty" ? '<span class="tag gold">Kitty</span>' : ""}${b.paid ? '<span class="tag">Paid</span>' : '<span class="tag warn">Unpaid</span>'}${b.checked_in ? '<span class="tag">Here</span>' : ""}</li>`).join("") || '<li class="muted">No one has booked yet.</li>'}</ol>
-        <p class="note">If we reach 25 booked and confirmed by Thursday night, then we will endeavour to inshaAllah book 2 pitches and have ourselves a mini-tournament.</p></div>`;
+      const target = [3, 5].includes(week) ? 20 : 25;
+      const nmCard = isAdmin() ? `<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Waiting area: not members</h2><span class="muted">${nmWait.length} waiting</span></div>
+        <div class="stats four"><div><span>Paid so far</span><b>${paidCount}</b></div><div><span>Ticked</span><b id="nmTicked">${nmWait.filter((b) => b.nm_pick).length}</b></div><div><span>On roster</span><b>${bookings.length + standby.length}</b></div><div><span>After publishing</span><b id="nmAfter">${bookings.length + standby.length + nmWait.filter((b) => b.nm_pick).length}</b></div></div>
+        <p class="muted">Paid so far includes kitty members. A second pitch needs <b>${target} paid</b> this week (week ${week}), and you get an alert when it's reached. Step 1: tick who gets a spot (you can change your ticks). Step 2: publish the updated roster. Only then does the roster change. They're told to check back at 6pm.</p>
+        ${nmWait.map((b) => `<label class="check"><input type="checkbox" data-pick="${b.id}" ${b.nm_pick ? "checked" : ""}> <span><b>${esc(b.display_name)}</b> <span class="muted" style="font-size:13px">· booked ${new Date(b.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span></span></label>`).join("") || '<p class="muted">No one is waiting.</p>'}
+        ${nmWait.length ? `<div class="form-actions"><button class="btn solid block" id="nmPub">Publish updated roster${nmWait.some((b) => b.nm_pick) ? ` (${nmWait.filter((b) => b.nm_pick).length} ticked)` : ""}</button></div>` : ""}
+        ${standby.length ? `<p class="muted">Published on the roster: ${standby.map((b) => `${esc(b.display_name)} <button class="btn small" data-unpub="${b.id}" style="padding:2px 8px">Back to waiting</button>`).join(" · ")}</p>` : ""}
+        <div class="form-actions" style="display:grid;gap:10px"><button class="btn block" id="onePitch">${ev.one_pitch ? "Undo: we have 2 pitches after all" : "Can't hire a second pitch: only 1 pitch this week (max 18)"}</button>
+        <button class="btn block" id="nmQr">QR code for non-members</button></div></div>` : "";
+      players = `${nmCard}<div class="card fb"><div class="row" style="justify-content:space-between"><h2>Roster</h2><span class="muted">${bookings.length} booked · ${paidCount} paid${standby.length ? ` · ${standby.length} not members` : ""}</span></div>
+        <p class="muted">Listed in order of payment: paid members first, in the order they paid, then unpaid members, then anyone who isn't a member and has been allocated a spot (they pay at the pitch). If someone drops out or is removed for not paying, everyone below moves up a place. Places 1 to ${PITCH} are guaranteed play if you arrive on time.</p>
+        <ol class="players">${[...bookings, ...standby].map((b, i) => `<li value="${i + 1}"><span>${esc(b.display_name)}${b.user_id === me.id || b.booked_by === me.id ? " ★" : ""}</span>${b.charge === "covered" || b.charge === "kitty" ? '<span class="tag gold">Kitty</span>' : ""}${b.status === "standby" ? '<span class="tag">Not a member · pays at pitch</span>' : b.paid ? '<span class="tag">Paid</span>' : '<span class="tag warn">Unpaid</span>'}${b.checked_in ? '<span class="tag">Here</span>' : ""}</li>`).join("") || '<li class="muted">No one has booked yet.</li>'}</ol>
+        <p class="note">Second pitch: this is week ${week} of the kitty, so we need <b>${[3, 5].includes(week) ? 20 : 25} paid bookings by Friday 6pm</b> to inshaAllah book 2 pitches (up to 36 players). Otherwise it's one pitch of ${PITCH}. Can't make it? Tap "Remove me" as soon as you know, so someone else gets your place.</p></div>`;
     }
 
     const fund = `<div class="card fb"><p class="muted" style="margin:0">Kitty fund <b>${money(fs.kitty)}</b> · kitty ${fs.session_no}, ${fs.games_played} of 5 games played${fs.games_played < 5 ? `, next is game ${fs.games_played + 1} of 5` : ""}. Past accounts are in the <a href="#chat:football-accounts">Friday Football Accounts chat</a>.</p>
@@ -1766,7 +1887,34 @@
     el.querySelectorAll("[data-ticket]").forEach((b) => (b.onclick = () => showTicket(b.dataset.ticket)));
 
     const riskOk = () => { const r = $("#riskOk", el); if (r && r.checked) return true; toast("Please tick to confirm you play at your own risk"); return false; };
-    el.querySelectorAll("[data-choice]").forEach((b) => (b.onclick = () => riskOk() && bookFootball(ev, b.dataset.choice)));
+    // Anyone who'll have money to pay after booking is warned about the pay deadline first.
+    const mustPay = (price) => !kitty && !me.family && !(useCredit && Number(me.credit) >= price);
+    el.querySelectorAll("[data-choice]").forEach((b) => (b.onclick = () => riskOk() && bookFootball(ev, b.dataset.choice, mustPay(intro && P > 1 ? 1 : P))));
+    // Step 1: ticks are saved as you go, but the roster doesn't change until step 2, Publish.
+    el.querySelectorAll("[data-pick]").forEach((c) => (c.onchange = async () => {
+      try { await q(sb.rpc("nm_pick", { p_id: c.dataset.pick, p_on: c.checked }));
+        const n = el.querySelectorAll("[data-pick]:checked").length, pub = $("#nmPub", el);
+        $("#nmTicked", el).textContent = n; $("#nmAfter", el).textContent = bookings.length + standby.length + n;
+        if (pub) pub.textContent = `Publish updated roster${n ? ` (${n} ticked)` : ""}`; }
+      catch (e) { c.checked = !c.checked; fail(e); }
+    }));
+    const pub = $("#nmPub", el);
+    if (pub) pub.onclick = async () => {
+      if (!el.querySelectorAll("[data-pick]:checked").length) return toast("Tick who gets a spot first");
+      try { pub.disabled = true; const n = await q(sb.rpc("nm_publish", { p_event: ev.id })); toast(`Roster published: ${n} added`); refresh(); }
+      catch (e) { pub.disabled = false; fail(e); }
+    };
+    el.querySelectorAll("[data-unpub]").forEach((b) => (b.onclick = async () => {
+      try { b.disabled = true; await q(sb.rpc("nm_unpublish", { p_id: b.dataset.unpub })); toast("Back in the waiting area"); refresh(); }
+      catch (e) { b.disabled = false; fail(e); }
+    }));
+    if ($("#nmQr", el)) $("#nmQr", el).onclick = () => playQrModal(ev);
+    const op = $("#onePitch", el);
+    if (op) op.onclick = async () => {
+      if (op.dataset.sure !== "1") { op.dataset.sure = "1"; op.textContent = ev.one_pitch ? "Tap again: back to 2 pitches, up to 36" : "Tap again: tell everyone only 1 pitch, max 18"; return; }
+      try { op.disabled = true; await q(sb.rpc("set_one_pitch", { p_event: ev.id, p_on: !ev.one_pitch })); toast(ev.one_pitch ? "Back to 2 pitches" : "Only 1 pitch this week: max 18"); refresh(); }
+      catch (e) { op.disabled = false; fail(e); }
+    };
     el.querySelectorAll('[name="useCr"]').forEach((r) => (r.onchange = () => { useCredit = r.value === "1"; const ok = $("#riskOk", el)?.checked; refresh().then(() => { const c = $("#riskOk", view); if (c && ok) c.checked = true; }); }));
     const af = $("#addFriend", el);
     if (af) af.onclick = () => modal(`<h2>Add a friend</h2>
@@ -1808,7 +1956,7 @@
       <p style="line-height:1.5">This Friday is <b>week ${week} of up to 5</b> in kitty ${fs.session_no}.<br>The kitty fund is currently <b>${money(fs.kitty)}</b>.</p>
       <p class="muted" style="line-height:1.5">The kitty resets when the fund drops below £150 or after week 5, whichever comes first. Then everyone goes back to ordinary membership and chooses £15 or pay as you play again. Joining now covers at most ${5 - fs.games_played} game${5 - fs.games_played === 1 ? "" : "s"}, and fewer if the fund runs low first.</p>
       <div class="form-actions"><button class="btn solid block" id="join">Join the kitty and book · ${me.family ? "£15 by transfer" : useCredit && Number(me.credit) > 0 ? (Number(me.credit) >= 15 ? "£15 from my credit" : `${money(15 - Number(me.credit))} + ${money(me.credit)} credit`) : "£15"}</button></div>`, (m) => {
-      $("#join", m).onclick = () => { closeModal(); bookFootball(ev, "kitty"); };
+      $("#join", m).onclick = () => { closeModal(); bookFootball(ev, "kitty", !me.family && !(useCredit && Number(me.credit) >= 15)); };
     });
     const cx = $("#cancel", el);
     if (cx) cx.onclick = async () => {
@@ -1908,7 +2056,20 @@
     });
   }
   let useCredit = true; // the member's choice on the booking screen: put their credit towards it, or keep it
-  async function bookFootball(ev, choice) {
+  // Before an unpaid booking: they must tick that they'll pay in time or lose the place (and can't rebook).
+  function payWarn(ev) {
+    const late = new Date() > fbPayBy(ev);
+    return new Promise((resolve) => modal(`<h2>Before you book</h2>
+      <p style="line-height:1.5">You need to pay ${late ? "<b>within 30 minutes</b>" : "<b>by Thursday 11pm</b>"}, otherwise you lose your place and <b>can't rebook</b> this game.</p>
+      <label class="check"><input type="checkbox" id="pwOk"> I understand. I'll pay ${late ? "within 30 minutes" : "by Thursday 11pm"}.</label>
+      <p class="muted">Are you sure you want to book now?</p>
+      <div class="form-actions" style="display:grid;gap:10px"><button class="btn solid block" id="pwGo">Book now</button><button class="btn block" id="pwLater">Come back and book later</button></div>`, (m) => {
+      $("#pwGo", m).onclick = () => { if (!$("#pwOk", m).checked) return toast("Please tick to confirm you'll pay in time"); closeModal(); resolve(true); };
+      $("#pwLater", m).onclick = () => { closeModal(); resolve(false); };
+    }));
+  }
+  async function bookFootball(ev, choice, mustPay) {
+    if (mustPay && !(await payWarn(ev))) return;
     try {
       const b = await q(sb.rpc("book_football", { p_event: ev.id, p_choice: choice, p_risk: true, p_use_credit: useCredit && !me.family && Number(me.credit) > 0 }));
       toast(b.paid ? "You're booked ✓" : "Booked. Pay by Thursday 11pm to keep your place");
@@ -2047,15 +2208,17 @@
     const games = allGames.filter((g) => g.day);
     const ev = games.find((g) => eventEnd(g) > now) || [...games].reverse().find((g) => !g.accounts_posted) || null;
     const awaiting = games.filter((g) => !g.accounts_posted && eventEnd(g) <= now);
-    const bookings = ev ? await q(sb.from("bookings").select("*").eq("event_id", ev.id).neq("status", "cancelled").order("created_at")) : [];
+    const bookings = ev ? forScreen(await q(sb.from("bookings").select("*").eq("event_id", ev.id).neq("status", "cancelled").order("created_at")), mode) : [];
     if (!alive()) return;
     el.innerHTML = '<div class="events"><div id="org"></div></div>';
     await organiserFootball($("#org", el), ev, bookings, fs, awaiting, games, mode);
   }
+  // Non-members: on the night list once approved (tick them in when they turn up); in the accounts only once ticked in.
+  const forScreen = (list, mode) => list.filter((b) => !b.nonmember || b.status === "booked" || (mode === "night" && b.status === "standby"));
   async function organiserFootball(box, current, currentBookings, fs, awaiting, games, mode) {
     const night = mode === "night";
     const target = awaiting[0] || current;
-    const bookings = target && target !== current ? await q(sb.from("bookings").select("*").eq("event_id", target.id).neq("status", "cancelled").order("created_at")) : currentBookings;
+    const bookings = target && target !== current ? forScreen(await q(sb.from("bookings").select("*").eq("event_id", target.id).neq("status", "cancelled").order("created_at")), mode) : currentBookings;
     const people = current && !current.accounts_posted ? await q(sb.from("profiles").select("id,name,credit").order("name")) : [];
     const onList = new Set(currentBookings.map((b) => b.user_id).filter(Boolean));
     const full = isAdmin(); // organisers get door duty only
@@ -2086,9 +2249,9 @@
       <div class="stats"><div><span>Here</span><b>${hereN}</b></div><div><span>Not in yet</span><b>${missN}</b></div><div><span>Booked</span><b>${currentBookings.length}</b></div></div>` : '<p class="muted">No game scheduled.</p>'}
       ${current && !current.accounts_posted ? `<button class="btn solid block" id="fbScan">Scan tickets to check people in</button><div id="fbIn"></div>` : ""}
       ${current ? `<h3>Who's booked · ${short(parseDay(current.day))}</h3>
-      <p class="muted">Scan their ticket, or tap a name when they arrive.</p>
+      <p class="muted">Scan their ticket, or tap a name when they arrive. People who aren't members have no ticket: tick their name, then tap Pay QR so they pay on their phone.</p>
       ${[["Not in yet", currentBookings.filter((b) => !b.checked_in)], ["Here", currentBookings.filter((b) => b.checked_in)]].map(([head, list]) => currentBookings.length ? `<h4>${head} (${list.length})</h4>
-      <div class="attend">${list.map((b) => `<label class="check"><input type="checkbox" data-here="${b.id}" ${b.checked_in ? "checked" : ""} ${current.accounts_posted ? "disabled" : ""}> ${esc(b.display_name)}${b.paid ? "" : ' <span class="tag warn">Unpaid</span>'}${b.topup_method === "link" ? ' <span class="tag warn">Top-up unpaid</span>' : ""}${b.risk_ok ? ' <span class="tag">Own risk ✓</span>' : ""}${current.accounts_posted || !full ? "" : ` <button class="btn small" data-drop="${b.id}" style="margin-left:auto">Remove</button>`}</label>`).join("") || '<p class="muted">No one.</p>'}</div>` : "").join("") || '<p class="muted">No one has booked yet.</p>'}
+      <div class="attend">${list.map((b) => `<label class="check"><input type="checkbox" data-here="${b.id}" ${b.checked_in ? "checked" : ""} ${current.accounts_posted ? "disabled" : ""}> ${esc(b.display_name)}${b.nonmember ? ' <span class="tag">Not a member</span>' : ""}${b.paid ? "" : ' <span class="tag warn">Unpaid</span>'}${b.topup_method === "link" ? ' <span class="tag warn">Top-up unpaid</span>' : ""}${b.risk_ok ? ' <span class="tag">Own risk ✓</span>' : ""}${!b.paid && b.pitch_link && b.status === "booked" && !current.accounts_posted ? ` <button class="btn small" data-payqr="${b.id}">Pay QR</button>` : ""}${current.accounts_posted || !full ? "" : ` <button class="btn small" data-drop="${b.id}" style="margin-left:auto">Remove</button>`}</label>`).join("") || '<p class="muted">No one.</p>'}</div>` : "").join("") || '<p class="muted">No one has booked yet.</p>'}
       <p class="muted">Anyone paid for pay and play who isn't ticked when the accounts are posted keeps what they paid as credit on their account for their next booking.</p>
       ${current.accounts_posted ? "" : `<h3>Add someone who wasn't on the list, or top up to the kitty</h3>
       <div class="grid2">
@@ -2225,6 +2388,7 @@
       if (d.dataset.sure !== "1") { d.dataset.sure = "1"; d.textContent = "Tap again to remove"; return; }
       try { d.disabled = true; await q(sb.rpc("cancel_booking", { p_id: d.dataset.drop })); toast("Removed from the list"); refresh(); } catch (err) { d.disabled = false; fail(err); }
     }));
+    box.querySelectorAll("[data-payqr]").forEach((x) => (x.onclick = (e) => { e.preventDefault(); const row = currentBookings.find((b) => b.id === x.dataset.payqr); if (row) guestLinkModal(current, row); }));
     box.querySelectorAll("[data-here]").forEach((c) => (c.onchange = async () => {
       try { await q(sb.rpc("set_here", { p_id: c.dataset.here, p_on: c.checked })); toast(c.checked ? "Marked as here" : "Unmarked"); refresh(); } catch (e) { c.checked = !c.checked; fail(e); }
     }));
