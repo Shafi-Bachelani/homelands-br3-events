@@ -193,6 +193,7 @@ h3 { font-size: 17px; margin: 18px 0 8px; }
 .tag { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: 13px; font-weight: 700; }
 .tag.gold { background: rgba(227,165,72,.15); color: var(--gold); }
 .tag.warn { background: rgba(239,124,106,.15); color: var(--warn); }
+.tag.nm { border-radius: 10px; height: auto; min-height: 26px; padding: 4px 10px; line-height: 1.25; white-space: normal; }
 .note { background: rgba(227,165,72,.1); border: 1px solid rgba(227,165,72,.35); border-radius: 10px; padding: 10px 12px; line-height: 1.45; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .btn.danger { border-color: var(--warn); color: var(--warn); }
